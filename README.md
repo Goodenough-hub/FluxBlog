@@ -21,6 +21,35 @@ npm run test:e2e    # 生产构建后的 Playwright 验证
 
 构建时注入站点地址：`FLUXBLOG_SITE_URL=https://<host> npm run build`。
 
+## CLI（`cli/`）
+
+`fluxblog` 命令行：本地写 Markdown，新建/更新草稿、上传图片、发布与撤回。
+
+```bash
+cd cli && npm install && npm run build && npm link   # 安装 fluxblog 命令
+```
+
+登录只用 token：Studio「CLI 令牌」页（`/blog/studio-app/#/cli-tokens`）新建令牌，明文只显示一次；一台机器一个令牌，可单独吊销，不设有效期。
+
+```bash
+fluxblog login [--server https://fangming.sh.cn] [--with-token]   # 配置写入 ~/.config/fluxblog/config.json（0600）
+fluxblog whoami | logout
+fluxblog list [--status draft|published] [--json]
+fluxblog new <slug> [--title T] [--edit]
+fluxblog pull <slug> [-o file.md] [--force]
+fluxblog push <file.md> [--force] [--dry-run]
+fluxblog edit <slug>
+fluxblog upload <image...>
+fluxblog publish <slug|file.md> [--private] [--at <时间>] [--schedule <时间>]
+fluxblog unpublish <slug|file.md>
+```
+
+- 正文和 frontmatter `cover` 里的本地图片在 `push` 时自动压缩（最长边 2560px、WebP）并上传，提交给服务端的副本替换为公开地址 `/api/v1/blog/media/<sha256>`；本地文件正文不改，只回写 frontmatter 的 `id`、`version`。
+- `version` 是乐观锁基线：Studio 改过后再 `push` 会提示冲突，先 `pull` 合并或加 `--force` 覆盖。
+- `visibility` 在 `publish` 时生效（`--private` 优先）。
+
+设计见 `docs/superpowers/specs/2026-11-22-fluxblog-cli-design.md`。
+
 ## License
 
 MIT（继承自 AstroPaper 上游，见 `LICENSE`）。

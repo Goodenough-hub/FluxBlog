@@ -26,6 +26,7 @@ import {
   FiUploadCloud,
   FiArrowDownCircle,
   FiLayers,
+  FiTerminal,
 } from "react-icons/fi";
 import { useAuth } from "../hooks/useAuth";
 import {
@@ -568,6 +569,9 @@ export default function ListPage() {
           <div className="flex items-center gap-2">
             <Button icon={<FiLayers />} onClick={() => setTaxonomyOpen(true)}>
               分类管理
+            </Button>
+            <Button icon={<FiTerminal />} onClick={() => navigate("/cli-tokens")}>
+              CLI 令牌
             </Button>
             <Button onClick={doLogout}>退出</Button>
             <Button

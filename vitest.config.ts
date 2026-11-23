@@ -8,7 +8,11 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["src/**/*.test.ts", "studio-react/src/**/*.test.ts"],
+    include: [
+      "src/**/*.test.ts",
+      "studio-react/src/**/*.test.ts",
+      "cli/src/**/*.test.ts",
+    ],
     environment: "node",
   },
 });

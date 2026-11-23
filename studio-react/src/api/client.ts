@@ -325,10 +325,37 @@ export const projectsApi = {
   },
 };
 
-/** 受保护图片：带 cookie 取 Blob URL（调用方负责 revoke）。 */
-export async function fetchAssetBlob(path: string): Promise<string> {
-  const res = await fetch(`${API_BASE}${path}`, { credentials: "include" });
-  if (!res.ok) throw new ApiError(res.status, `asset ${res.status}`);
-  const blob = await res.blob();
-  return URL.createObjectURL(blob);
+export interface CliToken {
+  id: string;
+  name: string;
+  tokenHint: string;
+  lastUsedAt: string | null;
+  lastUsedIp: string | null;
+  createdAt: string;
+}
+
+export interface CreatedCliToken {
+  id: string;
+  name: string;
+  /** 明文令牌，只在创建时返回一次 */
+  token: string;
+  tokenHint: string;
+  createdAt: string;
+}
+
+export async function listCliTokens(): Promise<CliToken[]> {
+  return api<CliToken[]>("/cli-tokens");
+}
+
+export async function createCliToken(name: string): Promise<CreatedCliToken> {
+  return api<CreatedCliToken>("/cli-tokens", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function revokeCliToken(id: string): Promise<void> {
+  await api<void>(`/cli-tokens/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }

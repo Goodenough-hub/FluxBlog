@@ -1,0 +1,32 @@
+{
+  "name": "fluxblog-cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FluxBlog 命令行工具：本地 Markdown 写作、推送草稿、上传图片、发布与撤回",
+  "type": "module",
+  "bin": {
+    "fluxblog": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "remark-gfm": "^4.0.0",
+    "remark-parse": "^11.0.0",
+    "sharp": "^0.35.2",
+    "unified": "^11.0.5",
+    "yaml": "^2.9.0"
+  },
+  "devDependencies": {
+    "@types/mdast": "^4.0.4",
+    "@types/node": "^22.10.0",
+    "typescript": "^6.0.3"
+  }
+}

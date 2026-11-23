@@ -106,7 +106,8 @@ function naturalSize(file: File): Promise<{ w: number; h: number }> {
     .finally(() => URL.revokeObjectURL(url));
 }
 
-/** 上传图片到 /assets，带进度回调与一次重试。鉴权由 cookie 自动携带。 */
+/** 上传图片到 /assets，带进度回调与一次重试。鉴权由 cookie 自动携带。
+ * 返回公开地址 /api/v1/blog/media/<sha256>（无需鉴权即可访问）。 */
 export async function uploadImage(
   prepared: PreparedImage,
   draftId: number,
@@ -122,7 +123,7 @@ export async function uploadImage(
     try {
       const text = await uploadOnce(url, fd, onProgress);
       const data = JSON.parse(text);
-      return data.previewUrl as string;
+      return data.url as string;
     } catch (e) {
       lastErr = e;
     }
@@ -150,12 +151,4 @@ function uploadOnce(
     xhr.onerror = () => reject(new Error("网络错误"));
     xhr.send(fd);
   });
-}
-
-/** 受保护图片：fetch Blob 后 revoke 临时 URL（外部调用方负责 revoke）。 */
-export async function fetchAssetBlob(path: string): Promise<string> {
-  const res = await fetch(`${API_BASE}${path}`, { credentials: "include" });
-  if (!res.ok) throw new Error(`asset ${res.status}`);
-  const blob = await res.blob();
-  return URL.createObjectURL(blob);
 }
