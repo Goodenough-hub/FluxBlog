@@ -7,7 +7,13 @@
  *
  * 公开读无需鉴权；私有读带 Bearer（token 来自 SSR 读取的 cookie，见 Phase 3）。
  */
-import type { Post, PostSummary, ProjectSummary, Project } from "./blogTypes";
+import type {
+  Post,
+  PostSummary,
+  ProjectSummary,
+  Project,
+  ReportWeekResponse,
+} from "./blogTypes";
 
 const API_BASE =
   process.env.BLOG_API_INTERNAL ||
@@ -95,4 +101,48 @@ export function getPublicProject(id: number): Promise<Project> {
   return fetchJSON<Project>(`/projects/${id}`);
 }
 
-export type { Post, PostSummary, ProjectSummary, Project };
+/** 列出日报/周报（仅 admin JWT，含正文）。 */
+export function listAdminReports(
+  token: string,
+  opts?: {
+    kind?: "daily" | "weekly" | "all";
+    from?: string;
+    to?: string;
+    includeDrafts?: boolean;
+  }
+): Promise<Post[]> {
+  const qs = new URLSearchParams();
+  if (opts?.kind) qs.set("kind", opts.kind);
+  if (opts?.from) qs.set("from", opts.from);
+  if (opts?.to) qs.set("to", opts.to);
+  if (opts?.includeDrafts) qs.set("includeDrafts", "true");
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchJSON<Post[]>(`/reports${suffix}`, { headers: authHeader(token) });
+}
+
+/** 按周取周报 + 本周日报（仅 admin JWT）。 */
+export function getAdminReportWeek(
+  token: string,
+  week: string,
+  includeDrafts = false
+): Promise<ReportWeekResponse> {
+  const qs = includeDrafts ? "?includeDrafts=true" : "";
+  return fetchJSON<ReportWeekResponse>(
+    `/reports/week/${encodeURIComponent(week)}${qs}`,
+    { headers: authHeader(token) }
+  );
+}
+
+/** 按 slug 取单篇日报/周报（仅 admin JWT）。 */
+export function getAdminReportBySlug(
+  token: string,
+  slug: string,
+  includeDrafts = false
+): Promise<Post> {
+  const qs = includeDrafts ? "?includeDrafts=true" : "";
+  return fetchJSON<Post>(`/reports/${encodeURIComponent(slug)}${qs}`, {
+    headers: authHeader(token),
+  });
+}
+
+export type { Post, PostSummary, ProjectSummary, Project, ReportWeekResponse };

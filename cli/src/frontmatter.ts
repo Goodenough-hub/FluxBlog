@@ -6,7 +6,7 @@ import {
   parseDocument,
   type YAMLMap,
 } from "yaml";
-import type { Draft, ID } from "./api.js";
+import type { Draft, DraftKind, ID } from "./api.js";
 import { CliError } from "./errors.js";
 
 // 与后端 ValidSlug（Go `\p{Han}`）同规则：小写字母、数字、中文，单个连字符分隔。
@@ -162,6 +162,8 @@ export interface PostMeta {
   tags: string[];
   cover?: string;
   visibility?: "public" | "private";
+  kind?: DraftKind;
+  reportDate?: string;
 }
 
 function optString(data: Record<string, unknown>, key: string): string {
@@ -233,6 +235,28 @@ export function readMeta(file: MarkdownFile): PostMeta {
     }
     meta.visibility = visibility;
   }
+  const kind = optString(data, "kind").trim();
+  if (kind) {
+    if (kind !== "post" && kind !== "daily" && kind !== "weekly") {
+      throw new CliError("frontmatter kind 只能是 post、daily 或 weekly");
+    }
+    meta.kind = kind;
+  }
+  const reportDate = optString(data, "reportDate").trim();
+  if (reportDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate)) {
+      throw new CliError("frontmatter reportDate 格式须为 YYYY-MM-DD");
+    }
+    meta.reportDate = reportDate;
+  }
+  if (meta.kind === "daily" || meta.kind === "weekly") {
+    if (!meta.reportDate) {
+      throw new CliError("日报/周报 frontmatter 必须包含 reportDate (YYYY-MM-DD)");
+    }
+    if (meta.visibility === "public") {
+      throw new CliError("日报与周报仅管理员可见，visibility 不能为 public");
+    }
+  }
   return meta;
 }
 
@@ -257,8 +281,15 @@ export function draftToMarkdown(draft: Draft): string {
     description: draft.description ?? "",
     tags: draft.tags ?? [],
   };
+  if (draft.kind && draft.kind !== "post") {
+    data.kind = draft.kind;
+    if (draft.reportDate) data.reportDate = draft.reportDate;
+  }
   if (draft.cover) data.cover = draft.cover;
-  data.visibility = draft.visibility || "public";
+  data.visibility =
+    draft.kind && draft.kind !== "post"
+      ? "private"
+      : draft.visibility || "public";
   return buildFile(data, draft.markdown ?? "");
 }
 
@@ -267,6 +298,27 @@ export function newPostTemplate(slug: string, title: string): string {
   return buildFile(
     { title, slug, description: "", tags: [], visibility: "public" },
     "\n"
+  );
+}
+
+export function newReportTemplate(opts: {
+  kind: "daily" | "weekly";
+  reportDate: string;
+  slug: string;
+  title: string;
+  body: string;
+}): string {
+  return buildFile(
+    {
+      title: opts.title,
+      slug: opts.slug,
+      kind: opts.kind,
+      reportDate: opts.reportDate,
+      description: "",
+      tags: [],
+      visibility: "private",
+    },
+    opts.body
   );
 }
 

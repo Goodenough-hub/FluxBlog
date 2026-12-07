@@ -5,6 +5,7 @@ import {
   Tooltip,
   Tag,
   Modal,
+  Drawer,
   Input,
   Form,
   App as AntdApp,
@@ -18,16 +19,19 @@ import {
   FiUploadCloud,
   FiArrowDownCircle,
   FiRefreshCw,
+  FiCalendar,
 } from "react-icons/fi";
 import dayjs from "dayjs";
 import { useAuth } from "../hooks/useAuth";
 import {
   draftsApi,
   projectsApi,
+  reportsApi,
   tagsApi,
   type Draft,
   type Project,
 } from "../api/client";
+import { formatDailiesSummaryMarkdown } from "../lib/report-templates";
 import {
   useSaveController,
   type SaveInput,
@@ -80,6 +84,9 @@ export default function EditorPage() {
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [publishModalOpen, setPublishModalOpen] = useState(false);
   const [publishLoading, setPublishLoading] = useState(false);
+  const [weekDailiesOpen, setWeekDailiesOpen] = useState(false);
+  const [weekDailiesLoading, setWeekDailiesLoading] = useState(false);
+  const [weekDailies, setWeekDailies] = useState<Draft[]>([]);
   const [creating, setCreating] = useState(false);
   const [newForm] = Form.useForm<{ title: string; description?: string }>();
   const watchedTitle = Form.useWatch("title", newForm) ?? "";
@@ -378,9 +385,11 @@ export default function EditorPage() {
         } else if (res.scheduled) {
           notification.success({ message: "已设置定时发布", duration: 4 });
         } else {
+          const isReport = draft.kind === "daily" || draft.kind === "weekly";
           notification.success({
-            message:
-              values.visibility === "public"
+            message: isReport
+              ? `已发布工作日志：/blog/reports/${draft.slug}`
+              : values.visibility === "public"
                 ? `已公开发布：/blog/posts/${draft.slug}`
                 : `已私有发布（仅自己可见）`,
             duration: 4,
@@ -411,8 +420,11 @@ export default function EditorPage() {
         return;
       }
       await draftsApi.publish(draft.id, {});
+      const isReport = draft.kind === "daily" || draft.kind === "weekly";
       notification.success({
-        message: `已更新发布：/blog/posts/${draft.slug}`,
+        message: isReport
+          ? `已更新发布工作日志：/blog/reports/${draft.slug}`
+          : `已更新发布：/blog/posts/${draft.slug}`,
         duration: 4,
       });
       navigate("/");
@@ -539,6 +551,31 @@ export default function EditorPage() {
     );
   }
 
+  const isReport = draft.kind === "daily" || draft.kind === "weekly";
+  const isWeekly = draft.kind === "weekly" && Boolean(draft.reportDate);
+
+  const openWeekDailies = async () => {
+    if (!draft.reportDate) return;
+    setWeekDailiesOpen(true);
+    setWeekDailiesLoading(true);
+    try {
+      const res = await reportsApi.week(draft.reportDate, true);
+      setWeekDailies(res.dailies);
+    } catch (e: any) {
+      message.error(e.message);
+    } finally {
+      setWeekDailiesLoading(false);
+    }
+  };
+
+  const appendWeekDailies = () => {
+    const snippet = formatDailiesSummaryMarkdown(weekDailies);
+    if (!snippet) return;
+    setMarkdown((prev) => `${prev.replace(/\s+$/, "")}${snippet}`);
+    setWeekDailiesOpen(false);
+    message.success(`已插入本周 ${weekDailies.length} 篇日报内容`);
+  };
+
   // 发布按钮三态：服务端 hasUnpublishedChanges 要等自动保存往返才更新，
   // 本地 sc.dirty 编辑即真，二者任一成立就显示"更新发布"。
   const isPublished = draft.status === "published";
@@ -567,6 +604,12 @@ export default function EditorPage() {
         <Tag color={STATUS_COLOR[draft.status] || "default"}>
           {draft.status} · v{baseVersion}
         </Tag>
+        {isReport && (
+          <Tag color={draft.kind === "weekly" ? "purple" : "blue"}>
+            {draft.kind === "weekly" ? "周报" : "日报"}
+            {draft.reportDate ? ` · ${draft.reportDate}` : ""}
+          </Tag>
+        )}
         <span className="text-xs">
           {sc.state === "saving" && <span className="text-amber-500">保存中…</span>}
           {sc.state === "idle" && !sc.dirty && (
@@ -585,6 +628,16 @@ export default function EditorPage() {
           )}
         </span>
         <span className="flex-1" />
+        {isWeekly && (
+          <Button
+            type="default"
+            size="small"
+            icon={<FiCalendar size={14} />}
+            onClick={() => void openWeekDailies()}
+          >
+            本周日报
+          </Button>
+        )}
         <Tooltip title="历史版本">
           <Button
             type="text"
@@ -709,6 +762,50 @@ export default function EditorPage() {
         loading={publishLoading}
         onProjectCreated={(p) => setProjects((prev) => [...prev, p])}
       />
+      <Drawer
+        title={`本周日报参考（${draft.reportDate ?? ""} 起）`}
+        placement="right"
+        width={480}
+        open={weekDailiesOpen}
+        onClose={() => setWeekDailiesOpen(false)}
+        extra={
+          <Button
+            type="primary"
+            size="small"
+            disabled={!weekDailies.length}
+            onClick={appendWeekDailies}
+          >
+            插入周报末尾
+          </Button>
+        }
+      >
+        {weekDailiesLoading ? (
+          <p className="text-sm text-slate-400">加载本周日报…</p>
+        ) : weekDailies.length === 0 ? (
+          <p className="text-sm text-slate-400">本周暂无日报记录。</p>
+        ) : (
+          <div className="space-y-4">
+            {weekDailies.map((d) => (
+              <div
+                key={d.id}
+                className="rounded-xl border border-slate-200 p-3 dark:border-strokedark"
+              >
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                    {d.reportDate} · {d.title}
+                  </span>
+                  <Tag color={d.status === "published" ? "green" : "default"}>
+                    {d.status === "published" ? "已发布" : "草稿"}
+                  </Tag>
+                </div>
+                <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  {d.markdown || "（空）"}
+                </pre>
+              </div>
+            ))}
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 }

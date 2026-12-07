@@ -1,0 +1,79 @@
+---
+import { Font } from "astro:assets";
+import { getAssetPath } from "@/utils/withBase";
+import config from "@/config";
+import "@/styles/global.css";
+import "katex/dist/katex.min.css";
+
+type Props = {
+  title?: string;
+};
+
+const { site } = config;
+const { title = `工作日志 | ${site.title}` } = Astro.props;
+---
+
+<!doctype html>
+<html
+  dir={site.dir ?? "ltr"}
+  lang={Astro.currentLocale ?? site.lang}
+  class="overflow-y-scroll scroll-smooth"
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" type="image/svg+xml" href={getAssetPath("favicon.svg")} />
+    <link rel="icon" href={getAssetPath("favicon.ico")} />
+    <meta name="generator" content={Astro.generator} />
+    <Font
+      cssVariable="--font-google-sans-code"
+      preload={[{ subset: "latin", weight: 400, style: "normal" }]}
+    />
+    <title>{title}</title>
+    <meta name="theme-color" content="" />
+
+    <script is:inline>
+      (function () {
+        const stored = localStorage.getItem("theme");
+        const prefersDark = window.matchMedia(
+          "(prefers-color-scheme: dark)"
+        ).matches;
+        const theme = stored ?? (prefersDark ? "dark" : "light");
+        const root = document.firstElementChild;
+        root?.setAttribute("data-theme", theme);
+        root?.classList.toggle("dark", theme === "dark");
+        window.__theme = { value: theme };
+      })();
+    </script>
+  </head>
+  <body
+    class="bg-background font-app text-foreground selection:bg-accent/75 selection:text-accent-foreground flex min-h-svh flex-col"
+  >
+    <slot />
+    <script>
+      import "@/scripts/theme";
+    </script>
+    <script>
+      import "@/scripts/code-copy";
+    </script>
+    <script>
+      async function loadMermaid() {
+        const nodes = document.querySelectorAll("[data-mermaid]");
+        if (!nodes.length) return;
+        const { default: mermaid } = await import("mermaid");
+        mermaid.initialize({ startOnLoad: false, theme: "default" });
+        for (const node of Array.from(nodes)) {
+          const id = "mmd-" + Math.random().toString(36).slice(2, 8);
+          try {
+            const { svg } = await mermaid.render(id, node.textContent ?? "");
+            node.innerHTML = svg;
+          } catch {
+            node.classList.add("mermaid-error");
+          }
+        }
+      }
+      loadMermaid();
+    </script>
+  </body>
+</html>

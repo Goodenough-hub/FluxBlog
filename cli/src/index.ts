@@ -9,6 +9,11 @@ import { newCommand } from "./commands/new.js";
 import { publishCommand, unpublishCommand } from "./commands/publish.js";
 import { pullCommand } from "./commands/pull.js";
 import { pushFile } from "./commands/push.js";
+import {
+  reportDailyCommand,
+  reportPushCommand,
+  reportWeeklyCommand,
+} from "./commands/report.js";
 import { uploadCommand } from "./commands/upload.js";
 import { loadConfig } from "./config.js";
 import { printErr, printOut, type Context } from "./context.js";
@@ -22,7 +27,7 @@ const HELP = `fluxblog — FluxBlog 命令行工具
   fluxblog whoami                                 账号、设备名、token 编号
   fluxblog logout                                 吊销本机 token，删除本地配置
 
-  fluxblog list [--status draft|published] [--json]
+  fluxblog list [--status draft|published] [--kind post|daily|weekly|report] [--json]
   fluxblog new <slug> [--title T] [--edit]        生成 ./<slug>.md 模板，--edit 打开 $EDITOR
   fluxblog pull <slug> [-o file.md] [--force]     远端 → 本地 md；目标已存在需 --force
   fluxblog push <file.md> [--force] [--dry-run]   本地 md → 远端草稿（本地图片自动上传）
@@ -30,6 +35,10 @@ const HELP = `fluxblog — FluxBlog 命令行工具
   fluxblog upload <image...>                      只上传图片，打印 URL 与 Markdown 片段
   fluxblog publish <slug|file.md> [--private] [--at <时间>] [--schedule <时间>]
   fluxblog unpublish <slug|file.md>
+
+  fluxblog report daily [YYYY-MM-DD] [-o file.md] [--title T] [--edit] [--force]
+  fluxblog report weekly [YYYY-Www|YYYY-MM-DD] [--from-dailies] [-o file.md] [--edit] [--force]
+  fluxblog report push <file.md> [--publish] [--force] [--dry-run]
 
 时间格式：YYYY-MM-DD、YYYY-MM-DD HH:mm（本地时区）或 RFC3339
 token 在 Studio「CLI 令牌」页面创建，配置保存在 ~/.config/fluxblog/config.json`;
@@ -97,7 +106,11 @@ async function main(argv: string[]): Promise<void> {
     case "list": {
       const { values } = parseArgs({
         args,
-        options: { status: { type: "string" }, json: { type: "boolean" } },
+        options: {
+          status: { type: "string" },
+          kind: { type: "string" },
+          json: { type: "boolean" },
+        },
       });
       await listCommand(await apiContext(), values);
       return;
@@ -180,6 +193,78 @@ async function main(argv: string[]): Promise<void> {
       const [target] = positional(positionals, 1, "fluxblog unpublish <slug|file.md>");
       await unpublishCommand(await apiContext(), target!);
       return;
+    }
+    case "report": {
+      const [sub, ...subArgs] = args;
+      switch (sub) {
+        case "daily": {
+          const { values, positionals } = parseArgs({
+            args: subArgs,
+            allowPositionals: true,
+            options: {
+              output: { type: "string", short: "o" },
+              title: { type: "string" },
+              edit: { type: "boolean" },
+              force: { type: "boolean" },
+            },
+          });
+          if (positionals.length > 1) {
+            throw new CliError("用法：fluxblog report daily [YYYY-MM-DD] [-o file.md] [--title T] [--edit] [--force]");
+          }
+          await reportDailyCommand(await apiContext(), positionals[0], values);
+          return;
+        }
+        case "weekly": {
+          const { values, positionals } = parseArgs({
+            args: subArgs,
+            allowPositionals: true,
+            options: {
+              output: { type: "string", short: "o" },
+              title: { type: "string" },
+              edit: { type: "boolean" },
+              force: { type: "boolean" },
+              "from-dailies": { type: "boolean" },
+            },
+          });
+          if (positionals.length > 1) {
+            throw new CliError("用法：fluxblog report weekly [YYYY-Www|YYYY-MM-DD] [--from-dailies] [-o file.md] [--edit] [--force]");
+          }
+          await reportWeeklyCommand(await apiContext(), positionals[0], {
+            output: values.output,
+            title: values.title,
+            edit: values.edit,
+            force: values.force,
+            fromDailies: values["from-dailies"],
+          });
+          return;
+        }
+        case "push": {
+          const { values, positionals } = parseArgs({
+            args: subArgs,
+            allowPositionals: true,
+            options: {
+              publish: { type: "boolean" },
+              force: { type: "boolean" },
+              "dry-run": { type: "boolean" },
+            },
+          });
+          const [file] = positional(
+            positionals,
+            1,
+            "fluxblog report push <file.md> [--publish] [--force] [--dry-run]"
+          );
+          await reportPushCommand(await apiContext(), file!, {
+            publish: values.publish,
+            force: values.force,
+            dryRun: values["dry-run"],
+          });
+          return;
+        }
+        default:
+          throw new CliError(
+            "用法：fluxblog report <daily|weekly|push> ...\n\n" + HELP
+          );
+      }
     }
     default:
       throw new CliError(`未知命令：${cmd}\n\n${HELP}`);

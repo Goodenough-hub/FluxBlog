@@ -1,0 +1,92 @@
+---
+import ReportLayout from "@/layouts/ReportLayout.astro";
+import ReportHeader from "@/components/ReportHeader.astro";
+import { getAdminReportBySlug } from "@/utils/blogApi";
+import { renderMarkdown } from "@/utils/renderMarkdown";
+import { formatWeekdayZh, getIsoWeekKey, getWeekSunday } from "@/utils/reports";
+
+export const prerender = false;
+
+const slug = Astro.params.slug;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const loginUrl = `${base}login/?next=${encodeURIComponent(Astro.url.pathname)}`;
+
+if (!slug) {
+  return new Response("Not Found", { status: 404 });
+}
+
+const token = Astro.cookies.get("fluxblog_token")?.value;
+if (!token) {
+  return Astro.redirect(loginUrl, 302);
+}
+
+const includeDrafts = Astro.url.searchParams.get("drafts") === "1";
+
+let report;
+let forbidden = false;
+let notFound = false;
+try {
+  report = await getAdminReportBySlug(token, slug, includeDrafts);
+} catch (err: any) {
+  if (err?.status === 403) forbidden = true;
+  else if (err?.status === 404) notFound = true;
+  else return Astro.redirect(loginUrl, 302);
+}
+
+if (forbidden) {
+  return new Response("Forbidden", { status: 403 });
+}
+if (notFound || !report) {
+  return new Response("Not Found", { status: 404 });
+}
+
+const html = await renderMarkdown(report.markdown || "_暂无内容_");
+const dateStr = report.reportDate || report.updatedAt.slice(0, 10);
+const isWeekly = report.kind === "weekly";
+const badgeText = isWeekly
+  ? `周报 · ${getIsoWeekKey(dateStr)} (${dateStr} ~ ${getWeekSunday(dateStr)})`
+  : `日报 · ${dateStr} (${formatWeekdayZh(dateStr)})`;
+---
+
+<ReportLayout title={`${report.title} | 工作日志`}>
+  <ReportHeader view={isWeekly ? "week" : "daily"} includeDrafts={includeDrafts} />
+
+  <main id="main-content" class="mx-auto w-full max-w-4xl flex-1 px-4 py-8">
+    <div class="mb-6 flex items-center justify-between">
+      <a
+        href={`${base}reports/`}
+        class="text-muted-foreground hover:text-accent text-sm font-medium"
+      >
+        ← 返回工作日志
+      </a>
+      <a
+        href={`${base}studio-app/#/editor/${report.id}`}
+        class="border-border hover:border-accent rounded-md border px-3 py-1 text-xs font-medium"
+      >
+        在 Studio 中编辑
+      </a>
+    </div>
+
+    <article class="border-border rounded-2xl border p-6 sm:p-8">
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <span class="bg-accent/15 text-accent rounded px-2 py-0.5 font-mono text-xs font-semibold">
+          {badgeText}
+        </span>
+        {report.status !== "published" && (
+          <span class="border-border text-muted-foreground rounded border px-1.5 py-0.5 text-xs">
+            草稿
+          </span>
+        )}
+      </div>
+
+      <h1 class="text-accent text-2xl font-bold sm:text-3xl">{report.title}</h1>
+      {report.description && (
+        <p class="text-muted-foreground mt-2 text-sm">{report.description}</p>
+      )}
+
+      <hr class="border-border my-6" />
+
+      <div class="app-prose max-w-none" set:html={html} />
+    </article>
+  </main>
+</ReportLayout>

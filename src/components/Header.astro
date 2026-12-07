@@ -34,6 +34,7 @@ const tagsHref = linkBase ? getRelativeLocaleUrl(locale, `${linkBase}/tags`) : g
 const aboutHref = linkBase ? getRelativeLocaleUrl(locale, `${linkBase}/about`) : getRelativeLocaleUrl(locale, "about");
 const archivesHref = linkBase ? getRelativeLocaleUrl(locale, `${linkBase}/archives`) : getRelativeLocaleUrl(locale, "archives");
 const searchHref = linkBase ? getRelativeLocaleUrl(locale, `${linkBase}/search`) : getRelativeLocaleUrl(locale, "search");
+const reportsHref = getRelativeLocaleUrl(locale, "reports");
 
 // Strip the base prefix so isActive comparisons work regardless of deploy subdirectory.
 // e.g. with base "/blog": "/blog/posts/slug" → "/posts/slug"
@@ -133,6 +134,13 @@ const isActive = (path: string) => {
             {t.nav.about}
           </a>
         </li>
+        {
+          linkBase === "preview" && (
+            <li class="col-span-2">
+              <a href={reportsHref}>工作日志</a>
+            </li>
+          )
+        }
         {
           features.showArchives && (
             <li class="col-span-2">

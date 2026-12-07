@@ -18,6 +18,8 @@ export type Project = {
   intro: string;
 };
 
+export type PostKind = "post" | "daily" | "weekly";
+
 /** 列表项（不含 markdown 正文）。 */
 export type PostSummary = {
   id: number;
@@ -28,6 +30,8 @@ export type PostSummary = {
   cover?: string | null;
   status: string;
   visibility: string;
+  kind?: PostKind;
+  reportDate?: string | null;
   version: number;
   projectId?: number | null;
   projectName?: string | null;
@@ -43,4 +47,12 @@ export type Post = PostSummary & {
   publishedVersion?: number | null;
   hasUnpublishedChanges?: boolean;
   createdAt: string;
+};
+
+/** 按周聚合的日报/周报响应。 */
+export type ReportWeekResponse = {
+  weekStart: string;
+  weekEnd: string;
+  weekly: Post | null;
+  dailies: Post[];
 };

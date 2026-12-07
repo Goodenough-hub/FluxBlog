@@ -1,9 +1,10 @@
-import type { DraftSummary } from "../api.js";
+import type { DraftKind, DraftSummary } from "../api.js";
 import type { Context } from "../context.js";
 import { CliError } from "../errors.js";
 
 export interface ListOptions {
   status?: string;
+  kind?: string;
   json?: boolean;
 }
 
@@ -45,7 +46,16 @@ export async function listCommand(ctx: Context, opts: ListOptions = {}): Promise
   if (opts.status && opts.status !== "draft" && opts.status !== "published") {
     throw new CliError("--status 只能是 draft 或 published");
   }
-  let drafts = await ctx.api.listDrafts();
+  if (
+    opts.kind &&
+    opts.kind !== "post" &&
+    opts.kind !== "daily" &&
+    opts.kind !== "weekly" &&
+    opts.kind !== "report"
+  ) {
+    throw new CliError("--kind 只能是 post、daily、weekly 或 report");
+  }
+  let drafts = await ctx.api.listDrafts(opts.kind as DraftKind | "report" | undefined);
   if (opts.status) drafts = drafts.filter(d => d.status === opts.status);
   if (opts.json) {
     ctx.log(JSON.stringify(drafts, null, 2));

@@ -1,0 +1,377 @@
+---
+import ReportLayout from "@/layouts/ReportLayout.astro";
+import ReportHeader from "@/components/ReportHeader.astro";
+import { listAdminReports } from "@/utils/blogApi";
+import { renderMarkdown } from "@/utils/renderMarkdown";
+import {
+  formatWeekdayZh,
+  groupDailiesByMonth,
+  groupReportsByWeek,
+  type WeekGroup,
+} from "@/utils/reports";
+import type { Post } from "@/utils/blogTypes";
+
+// 日报与周报独立工作台（SSR）。
+// 仅 admin 可见：
+// - 无 token / 401 → 302 跳登录页
+// - 普通 blog 用户 403 → 返回 HTTP 403（不跳登录页，避免已登录普通用户死循环）
+export const prerender = false;
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const currentPathWithQuery = Astro.url.pathname + Astro.url.search;
+const loginUrl = `${base}login/?next=${encodeURIComponent(currentPathWithQuery)}`;
+
+const token = Astro.cookies.get("fluxblog_token")?.value;
+if (!token) {
+  return Astro.redirect(loginUrl, 302);
+}
+
+const rawView = Astro.url.searchParams.get("view");
+const view: "week" | "daily" = rawView === "daily" ? "daily" : "week";
+const includeDrafts = Astro.url.searchParams.get("drafts") === "1";
+const yearParam = Astro.url.searchParams.get("year") ?? "";
+
+let allReports: Post[] = [];
+let forbidden = false;
+try {
+  allReports = await listAdminReports(token, { includeDrafts });
+} catch (err: any) {
+  if (err?.status === 403) {
+    forbidden = true;
+  } else {
+    return Astro.redirect(loginUrl, 302);
+  }
+}
+
+if (forbidden) {
+  Astro.response.status = 403;
+}
+
+const years = Array.from(
+  new Set(
+    allReports
+      .map(r => (r.reportDate || r.updatedAt).slice(0, 4))
+      .filter(Boolean)
+  )
+).sort((a, b) => b.localeCompare(a));
+
+const activeYear = yearParam && years.includes(yearParam) ? yearParam : "";
+const reports = activeYear
+  ? allReports.filter(
+      r => (r.reportDate || r.updatedAt).slice(0, 4) === activeYear
+    )
+  : allReports;
+
+const dailyCount = reports.filter(r => r.kind === "daily").length;
+const weeklyCount = reports.filter(r => r.kind === "weekly").length;
+
+// 预渲染正文（并发渲染控制，报告篇幅短且按年过滤，服务端统一输出 HTML）。
+const htmlMap = new Map<number, string>();
+await Promise.all(
+  reports.map(async r => {
+    const html = await renderMarkdown(r.markdown || "_暂无内容_");
+    htmlMap.set(r.id, html);
+  })
+);
+
+const weekGroups: WeekGroup[] = view === "week" ? groupReportsByWeek(reports) : [];
+const monthGroups = view === "daily" ? groupDailiesByMonth(reports) : [];
+
+function buildFilterUrl(nextYear: string) {
+  const qs = new URLSearchParams();
+  if (view !== "week") qs.set("view", view);
+  if (includeDrafts) qs.set("drafts", "1");
+  if (nextYear) qs.set("year", nextYear);
+  const s = qs.toString();
+  return `${base}reports/${s ? `?${s}` : ""}`;
+}
+---
+
+{forbidden ? (
+  <ReportLayout title="无权限访问 | 工作日志">
+    <main class="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-4 text-center">
+      <div class="border-border bg-muted/20 w-full rounded-2xl border p-8">
+        <p class="text-accent text-sm font-semibold uppercase tracking-wider">403 Forbidden</p>
+        <h1 class="mt-2 text-2xl font-bold">仅管理员可查看工作日志</h1>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          日报与周报属于管理员个人工作记录，普通博客账号无权查看。
+        </p>
+        <div class="mt-6 flex items-center justify-center gap-3">
+          <a
+            href={base}
+            class="border-border hover:border-accent rounded-lg border px-4 py-2 text-sm font-medium"
+          >
+            返回博客首页
+          </a>
+        </div>
+      </div>
+    </main>
+  </ReportLayout>
+) : (
+  <ReportLayout title="工作日志 · 日报与周报">
+    <ReportHeader view={view} includeDrafts={includeDrafts} year={activeYear} />
+
+    <main id="main-content" class="mx-auto w-full max-w-5xl flex-1 px-4 py-6">
+      {/* 概览统计 + 年份筛选 */}
+      <section class="border-border mb-6 flex flex-wrap items-center justify-between gap-4 border-b pb-5">
+        <div>
+          <h1 class="text-2xl font-bold tracking-tight">
+            {view === "week" ? "按周复盘" : "日报时间流"}
+          </h1>
+          <p class="text-muted-foreground mt-1 text-sm">
+            共 {weeklyCount} 篇周报 · {dailyCount} 篇日报
+            {activeYear ? `（${activeYear} 年）` : ""}
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <a
+            href={buildFilterUrl("")}
+            class:list={[
+              "rounded-full border px-3 py-1 font-medium transition-colors",
+              activeYear === ""
+                ? "border-accent bg-accent text-accent-foreground"
+                : "border-border text-foreground/75 hover:border-accent/60",
+            ]}
+          >
+            全部年份
+          </a>
+          {years.map(y => (
+            <a
+              href={buildFilterUrl(y)}
+              class:list={[
+                "rounded-full border px-3 py-1 font-medium transition-colors",
+                activeYear === y
+                  ? "border-accent bg-accent text-accent-foreground"
+                  : "border-border text-foreground/75 hover:border-accent/60",
+              ]}
+            >
+              {y}
+            </a>
+          ))}
+        </div>
+      </section>
+
+      {/* 快速日期索引条（按周锚点） */}
+      {view === "week" && weekGroups.length > 0 && (
+        <section class="mb-6 flex flex-wrap items-center gap-1.5">
+          <span class="text-muted-foreground mr-1 text-xs">快速跳转：</span>
+          {weekGroups.slice(0, 16).map(g => (
+            <a
+              href={`#week-${g.weekStart}`}
+              class:list={[
+                "border-border inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition-colors hover:border-accent",
+                g.weekly
+                  ? "bg-accent/10 text-accent font-medium"
+                  : "text-foreground/70",
+              ]}
+              title={`${g.weekStart} ~ ${g.weekEnd}（日报 ${g.dailies.length} 篇）`}
+            >
+              <span>{g.weekKey}</span>
+              <span class="opacity-65">({g.dailies.length})</span>
+            </a>
+          ))}
+        </section>
+      )}
+
+      {reports.length === 0 ? (
+        <div class="border-border rounded-2xl border border-dashed p-12 text-center">
+          <p class="text-muted-foreground text-base">
+            暂无{includeDrafts ? "" : "已发布的"}日报或周报
+          </p>
+          <p class="text-muted-foreground mt-2 text-xs">
+            可在 Studio 点击「写今日日报 / 写本周周报」，或使用 CLI <code class="font-mono">fluxblog report</code> 写入。
+          </p>
+          <div class="mt-5">
+            <a
+              href={`${base}studio-app/`}
+              class="bg-accent text-accent-foreground inline-block rounded-lg px-4 py-2 text-sm font-medium"
+            >
+              前往 Studio 写作
+            </a>
+          </div>
+        </div>
+      ) : view === "week" ? (
+        <div class="space-y-8">
+          {weekGroups.map(group => (
+            <section
+              id={`week-${group.weekStart}`}
+              class="border-border overflow-hidden rounded-2xl border"
+            >
+              <header class="border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="bg-accent/15 text-accent rounded-md px-2 py-0.5 font-mono text-xs font-semibold">
+                    {group.weekKey}
+                  </span>
+                  <span class="text-sm font-medium">
+                    {group.weekStart} ~ {group.weekEnd}
+                  </span>
+                </div>
+                <span class="text-muted-foreground text-xs">
+                  {group.weekly ? "周报已记录" : "暂无周报"} · 本周日报 {group.dailies.length} 篇
+                </span>
+              </header>
+
+              <div class="divide-border divide-y">
+                {/* 周报主体 */}
+                <div class="p-5">
+                  {group.weekly ? (
+                    <article>
+                      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                          <span class="bg-accent text-accent-foreground rounded px-1.5 py-0.5 text-[11px] font-semibold">
+                            周报
+                          </span>
+                          <a
+                            href={`${base}reports/${group.weekly.slug}`}
+                            class="hover:text-accent text-lg font-bold"
+                          >
+                            {group.weekly.title}
+                          </a>
+                          {group.weekly.status !== "published" && (
+                            <span class="border-border text-muted-foreground rounded border px-1.5 py-0.5 text-[11px]">
+                              草稿
+                            </span>
+                          )}
+                        </div>
+                        <a
+                          href={`${base}studio-app/#/editor/${group.weekly.id}`}
+                          class="text-muted-foreground hover:text-accent text-xs"
+                        >
+                          编辑
+                        </a>
+                      </div>
+                      <div
+                        class="app-prose max-w-none"
+                        set:html={htmlMap.get(group.weekly.id) ?? ""}
+                      />
+                    </article>
+                  ) : (
+                    <div class="text-muted-foreground flex items-center justify-between text-sm">
+                      <span>本周尚未撰写周报</span>
+                      <a
+                        href={`${base}studio-app/`}
+                        class="text-accent text-xs font-medium hover:underline"
+                      >
+                        去 Studio 汇总本周日报 →
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {/* 本周日报列表 */}
+                {group.dailies.length > 0 && (
+                  <div class="bg-muted/10 px-5 py-4">
+                    <details open>
+                      <summary class="text-muted-foreground cursor-pointer text-xs font-semibold uppercase tracking-wider select-none">
+                        本周日报明细（{group.dailies.length}）
+                      </summary>
+                      <div class="mt-4 space-y-4">
+                        {group.dailies.map(daily => {
+                          const dateStr = daily.reportDate || daily.updatedAt.slice(0, 10);
+                          return (
+                            <article
+                              id={`report-${daily.slug}`}
+                              class="border-border bg-background rounded-xl border p-4"
+                            >
+                              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                  <span class="border-border rounded px-1.5 py-0.5 font-mono text-xs font-medium border">
+                                    {dateStr} · {formatWeekdayZh(dateStr)}
+                                  </span>
+                                  <a
+                                    href={`${base}reports/${daily.slug}`}
+                                    class="hover:text-accent font-semibold"
+                                  >
+                                    {daily.title}
+                                  </a>
+                                  {daily.status !== "published" && (
+                                    <span class="border-border text-muted-foreground rounded border px-1.5 py-0.5 text-[11px]">
+                                      草稿
+                                    </span>
+                                  )}
+                                </div>
+                                <a
+                                  href={`${base}studio-app/#/editor/${daily.id}`}
+                                  class="text-muted-foreground hover:text-accent text-xs"
+                                >
+                                  编辑
+                                </a>
+                              </div>
+                              <div
+                                class="app-prose max-w-none text-sm"
+                                set:html={htmlMap.get(daily.id) ?? ""}
+                              />
+                            </article>
+                          );
+                        })}
+                      </div>
+                    </details>
+                  </div>
+                )}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : (
+        /* 日报时间流视图 */
+        <div class="space-y-8">
+          {monthGroups.length === 0 ? (
+            <p class="text-muted-foreground text-sm">当前筛选下暂无日报。</p>
+          ) : (
+            monthGroups.map(group => (
+              <section>
+                <h2 class="border-border mb-4 border-b pb-2 font-mono text-lg font-bold">
+                  {group.month}
+                  <span class="text-muted-foreground ml-2 text-xs font-normal">
+                    ({group.items.length} 篇)
+                  </span>
+                </h2>
+                <div class="space-y-4">
+                  {group.items.map(daily => {
+                    const dateStr = daily.reportDate || daily.updatedAt.slice(0, 10);
+                    return (
+                      <article
+                        id={`report-${daily.slug}`}
+                        class="border-border rounded-xl border p-5"
+                      >
+                        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                          <div class="flex items-center gap-2">
+                            <span class="bg-accent/15 text-accent rounded px-2 py-0.5 font-mono text-xs font-semibold">
+                              {dateStr} · {formatWeekdayZh(dateStr)}
+                            </span>
+                            <a
+                              href={`${base}reports/${daily.slug}`}
+                              class="hover:text-accent text-lg font-bold"
+                            >
+                              {daily.title}
+                            </a>
+                            {daily.status !== "published" && (
+                              <span class="border-border text-muted-foreground rounded border px-1.5 py-0.5 text-[11px]">
+                                草稿
+                              </span>
+                            )}
+                          </div>
+                          <a
+                            href={`${base}studio-app/#/editor/${daily.id}`}
+                            class="text-muted-foreground hover:text-accent text-xs"
+                          >
+                            编辑
+                          </a>
+                        </div>
+                        <div
+                          class="app-prose max-w-none"
+                          set:html={htmlMap.get(daily.id) ?? ""}
+                        />
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            ))
+          )}
+        </div>
+      )}
+    </main>
+  </ReportLayout>
+)}

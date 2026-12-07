@@ -1,0 +1,106 @@
+---
+import IconMoon from "@/assets/icons/IconMoon.svg";
+import IconSunHigh from "@/assets/icons/IconSunHigh.svg";
+
+type Props = {
+  view?: "week" | "daily";
+  includeDrafts?: boolean;
+  year?: string;
+};
+
+const { view = "week", includeDrafts = false, year = "" } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+
+function buildHref(nextView: "week" | "daily", nextDrafts = includeDrafts) {
+  const qs = new URLSearchParams();
+  if (nextView !== "week") qs.set("view", nextView);
+  if (nextDrafts) qs.set("drafts", "1");
+  if (year) qs.set("year", year);
+  const s = qs.toString();
+  return `${base}reports/${s ? `?${s}` : ""}`;
+}
+---
+
+<header class="border-border bg-background/95 sticky top-0 z-30 border-b backdrop-blur-sm">
+  <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+    <div class="flex flex-wrap items-center gap-4">
+      <a
+        href={`${base}reports/`}
+        class="flex items-center gap-2 text-lg font-bold tracking-tight"
+      >
+        <span>工作日志</span>
+        <span class="border-border text-muted-foreground rounded-md border px-1.5 py-0.5 text-[11px] font-medium">
+          仅管理员可见
+        </span>
+      </a>
+
+      <nav
+        aria-label="报告视图切换"
+        class="border-border bg-muted/30 inline-flex items-center rounded-lg border p-0.5 text-sm"
+      >
+        <a
+          href={buildHref("week")}
+          class:list={[
+            "rounded-md px-3 py-1 font-medium transition-colors",
+            view === "week"
+              ? "bg-accent text-accent-foreground shadow-xs"
+              : "text-foreground/75 hover:text-accent",
+          ]}
+        >
+          按周复盘
+        </a>
+        <a
+          href={buildHref("daily")}
+          class:list={[
+            "rounded-md px-3 py-1 font-medium transition-colors",
+            view === "daily"
+              ? "bg-accent text-accent-foreground shadow-xs"
+              : "text-foreground/75 hover:text-accent",
+          ]}
+        >
+          日报时间流
+        </a>
+      </nav>
+    </div>
+
+    <div class="flex items-center gap-3 text-sm">
+      <a
+        href={buildHref(view, !includeDrafts)}
+        class:list={[
+          "border-border rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+          includeDrafts
+            ? "border-accent/60 bg-accent/10 text-accent"
+            : "text-foreground/70 hover:text-accent",
+        ]}
+        title="切换是否包含未发布草稿"
+      >
+        {includeDrafts ? "已含草稿 ✓" : "仅看已发布"}
+      </a>
+
+      <a
+        href={`${base}studio-app/`}
+        class="bg-accent text-accent-foreground rounded-md px-3 py-1 text-xs font-medium transition-opacity hover:opacity-90"
+      >
+        去 Studio 写作
+      </a>
+
+      <a
+        href={base}
+        class="text-foreground/70 hover:text-accent text-xs font-medium"
+      >
+        返回博客
+      </a>
+
+      <button
+        id="theme-btn"
+        class="focus-outline hover:[&>svg]:stroke-accent relative size-8 p-1"
+        title="切换主题"
+        aria-label="auto"
+        aria-live="polite"
+      >
+        <IconMoon class="absolute top-1/2 left-1/2 size-5 -translate-1/2 scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90" />
+        <IconSunHigh class="absolute top-1/2 left-1/2 size-5 -translate-1/2 scale-0 rotate-90 transition-all dark:scale-100 dark:rotate-0" />
+      </button>
+    </div>
+  </div>
+</header>

@@ -8,6 +8,7 @@ import {
   Tooltip,
   Popconfirm,
   Select,
+  Segmented,
   App as AntdApp,
   type TableColumnsType as ColumnsType,
   type TableProps,
@@ -27,6 +28,8 @@ import {
   FiArrowDownCircle,
   FiLayers,
   FiTerminal,
+  FiCalendar,
+  FiBookOpen,
 } from "react-icons/fi";
 import { useAuth } from "../hooks/useAuth";
 import {
@@ -37,6 +40,12 @@ import {
   type Project,
 } from "../api/client";
 import { formatDraftDate } from "../lib/draft-date";
+import {
+  buildDailyTemplate,
+  buildWeeklyTemplate,
+  todayLocalDate,
+  weekMondayOf,
+} from "../lib/report-templates";
 import { ProjectCell } from "../lib/project-cell";
 import TaxonomyDrawer from "../components/TaxonomyDrawer";
 import PublishedAtModal from "../components/PublishedAtModal";
@@ -94,11 +103,13 @@ export default function ListPage() {
 
   // 筛选
   const [searchTitle, setSearchTitle] = useState("");
+  const [filterKind, setFilterKind] = useState<"all" | "post" | "report">("all");
   const [filterProject, setFilterProject] = useState<number | null>(null);
   const [filterTag, setFilterTag] = useState<string | null>(null);
   const [filterVisibility, setFilterVisibility] = useState<
     "all" | "public" | "private"
   >("all");
+  const [creatingReport, setCreatingReport] = useState<"daily" | "weekly" | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -124,11 +135,15 @@ export default function ListPage() {
 
   const filtered = useMemo(() => {
     return drafts.filter((d) => {
+      const kind = d.kind || "post";
+      if (filterKind === "post" && kind !== "post") return false;
+      if (filterKind === "report" && kind === "post") return false;
       if (searchTitle) {
         const q = searchTitle.toLowerCase();
         if (
           !(d.title || "").toLowerCase().includes(q) &&
-          !(d.slug || "").toLowerCase().includes(q)
+          !(d.slug || "").toLowerCase().includes(q) &&
+          !(d.reportDate || "").includes(q)
         )
           return false;
       }
@@ -138,7 +153,7 @@ export default function ListPage() {
         return false;
       return true;
     });
-  }, [drafts, searchTitle, filterProject, filterTag, filterVisibility]);
+  }, [drafts, filterKind, searchTitle, filterProject, filterTag, filterVisibility]);
 
   const projectMap = useMemo(() => {
     const m = new Map<number, string>();
@@ -148,9 +163,45 @@ export default function ListPage() {
 
   const resetFilters = () => {
     setSearchTitle("");
+    setFilterKind("all");
     setFilterProject(null);
     setFilterTag(null);
     setFilterVisibility("all");
+  };
+
+  const openOrCreateReport = async (kind: "daily" | "weekly") => {
+    const today = todayLocalDate();
+    const targetDate = kind === "daily" ? today : weekMondayOf(today);
+    const existing = drafts.find(
+      (d) => d.kind === kind && d.reportDate === targetDate
+    );
+    if (existing) {
+      navigate(`/editor/${existing.id}`);
+      return;
+    }
+    setCreatingReport(kind);
+    try {
+      const payload =
+        kind === "daily"
+          ? buildDailyTemplate(today)
+          : buildWeeklyTemplate(today);
+      const created = await draftsApi.create(payload);
+      navigate(`/editor/${created.id}`);
+    } catch (e: any) {
+      if (e?.status === 409) {
+        const latest = await draftsApi.list();
+        const found = latest.find(
+          (d) => d.kind === kind && d.reportDate === targetDate
+        );
+        if (found) {
+          navigate(`/editor/${found.id}`);
+          return;
+        }
+      }
+      message.error(e.message);
+    } finally {
+      setCreatingReport(null);
+    }
   };
 
   const delDraft = useCallback(
@@ -192,8 +243,11 @@ export default function ListPage() {
     setPublishLoadingId(draft.id);
     try {
       const isPublished = draft.status === "published";
+      const isReport = draft.kind === "daily" || draft.kind === "weekly";
       let targetVisibility = draft.visibility;
-      if (!isPublished && draft.visibility === "private") {
+      if (isReport) {
+        targetVisibility = "private";
+      } else if (!isPublished && draft.visibility === "private") {
         const choice = await new Promise<"public" | "private" | "cancel">(
           (resolve) => {
             modal.confirm({
@@ -219,8 +273,9 @@ export default function ListPage() {
       } else {
         await draftsApi.publish(draft.id, { visibility: targetVisibility });
         notification.success({
-          message:
-            targetVisibility === "public"
+          message: isReport
+            ? `已发布工作日志：/blog/reports/${draft.slug}`
+            : targetVisibility === "public"
               ? `已公开发布：/blog/posts/${draft.slug}`
               : "已私有发布（仅自己可见）",
           duration: 4,
@@ -287,6 +342,16 @@ export default function ListPage() {
         width: 280,
         render: (text: string, r) => {
           const display = text || r.slug;
+          const kindTag =
+            r.kind === "daily" ? (
+              <Tag color="blue" className="m-0 shrink-0">
+                日报
+              </Tag>
+            ) : r.kind === "weekly" ? (
+              <Tag color="purple" className="m-0 shrink-0">
+                周报
+              </Tag>
+            ) : null;
           return (
             <Tooltip title={display} placement="topLeft">
               <a
@@ -297,6 +362,7 @@ export default function ListPage() {
                 }}
                 className="group inline-flex max-w-[280px] items-center gap-2 truncate"
               >
+                {kindTag}
                 <span className="truncate font-medium text-slate-700 transition-colors group-hover:text-indigo-600 dark:text-slate-200">
                   {display}
                 </span>
@@ -379,6 +445,17 @@ export default function ListPage() {
         key: "visibility",
         width: 110,
         render: (vis: string, r) => {
+          const isReport = r.kind === "daily" || r.kind === "weekly";
+          if (isReport) {
+            return (
+              <Tooltip title="日报与周报仅管理员可见">
+                <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-500 dark:border-strokedark dark:bg-boxdark-2 dark:text-slate-400">
+                  <FiEyeOff size={12} />
+                  仅限管理
+                </span>
+              </Tooltip>
+            );
+          }
           const isPublic = vis === "public";
           const loading = visibilityLoadingId === r.id;
           return (
@@ -494,7 +571,9 @@ export default function ListPage() {
               <a
                 href={
                   r.status === "published"
-                    ? `/blog/posts/${r.slug}`
+                    ? r.kind === "daily" || r.kind === "weekly"
+                      ? `/blog/reports/${r.slug}`
+                      : `/blog/posts/${r.slug}`
                     : `/blog/preview-draft/${r.id}`
                 }
                 target="_blank"
@@ -556,7 +635,11 @@ export default function ListPage() {
 
   const selectedCount = selectedRowKeys.length;
   const hasFilter =
-    searchTitle || filterProject != null || filterTag || filterVisibility !== "all";
+    searchTitle ||
+    filterKind !== "all" ||
+    filterProject != null ||
+    filterTag ||
+    filterVisibility !== "all";
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-600 dark:bg-boxdark dark:text-slate-300">
@@ -566,7 +649,29 @@ export default function ListPage() {
           <h2 className="min-w-24 text-xl font-bold text-slate-900 dark:text-white">
             草稿
           </h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              icon={<FiBookOpen />}
+              href="/blog/reports/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              工作日志
+            </Button>
+            <Button
+              icon={<FiCalendar />}
+              loading={creatingReport === "daily"}
+              onClick={() => void openOrCreateReport("daily")}
+            >
+              今日日报
+            </Button>
+            <Button
+              icon={<FiCalendar />}
+              loading={creatingReport === "weekly"}
+              onClick={() => void openOrCreateReport("weekly")}
+            >
+              本周周报
+            </Button>
             <Button icon={<FiLayers />} onClick={() => setTaxonomyOpen(true)}>
               分类管理
             </Button>
@@ -591,6 +696,15 @@ export default function ListPage() {
         <header className="shrink-0 border-b border-slate-100 px-4 py-3 dark:border-strokedark">
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <Segmented
+                value={filterKind}
+                onChange={(v) => setFilterKind(v as "all" | "post" | "report")}
+                options={[
+                  { value: "all", label: "全部" },
+                  { value: "post", label: "博客文章" },
+                  { value: "report", label: "日报 / 周报" },
+                ]}
+              />
               <Input
                 allowClear
                 placeholder="搜索标题 / slug"

@@ -134,6 +134,8 @@ export async function fetchMe(): Promise<MeResponse> {
   return api<MeResponse>("/auth/me");
 }
 
+export type DraftKind = "post" | "daily" | "weekly";
+
 export interface Draft {
   id: number;
   userId: number;
@@ -145,6 +147,8 @@ export interface Draft {
   markdown: string;
   status: string;
   visibility: "public" | "private";
+  kind?: DraftKind;
+  reportDate?: string | null;
   version: number;
   projectId?: number | null;
   publishedVersion?: number | null;
@@ -155,14 +159,22 @@ export interface Draft {
   updatedAt: string;
 }
 
+export interface ReportWeekResponse {
+  weekStart: string;
+  weekEnd: string;
+  weekly: Draft | null;
+  dailies: Draft[];
+}
+
 export interface Project {
   id: number;
   name: string;
 }
 
 export const draftsApi = {
-  async list(): Promise<Draft[]> {
-    return api<Draft[]>("/drafts");
+  async list(kind?: DraftKind | "report"): Promise<Draft[]> {
+    const qs = kind ? `?kind=${encodeURIComponent(kind)}` : "";
+    return api<Draft[]>(`/drafts${qs}`);
   },
   async get(id: number): Promise<Draft> {
     return api<Draft>(`/drafts/${id}`);
@@ -173,6 +185,8 @@ export const draftsApi = {
     description?: string;
     markdown?: string;
     visibility?: "public" | "private";
+    kind?: DraftKind;
+    reportDate?: string | null;
   }): Promise<Draft> {
     return api<Draft>("/drafts", {
       method: "POST",
@@ -268,6 +282,15 @@ export const draftsApi = {
   },
   async unpublish(id: number): Promise<{ status: string; noop?: boolean }> {
     return api(`/drafts/${id}/unpublish`, { method: "POST" });
+  },
+};
+
+export const reportsApi = {
+  async week(week: string, includeDrafts = true): Promise<ReportWeekResponse> {
+    const qs = includeDrafts ? "?includeDrafts=true" : "";
+    return api<ReportWeekResponse>(
+      `/reports/week/${encodeURIComponent(week)}${qs}`
+    );
   },
 };
 

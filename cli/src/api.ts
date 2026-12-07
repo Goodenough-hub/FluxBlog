@@ -2,6 +2,7 @@ import { ApiError, CliError } from "./errors.js";
 
 // 服务端 ID：Draft JSON 中为数字，上传/发布等接口为十进制字符串，两者都接受。
 export type ID = number | string;
+export type DraftKind = "post" | "daily" | "weekly";
 
 export interface Draft {
   id: ID;
@@ -13,6 +14,8 @@ export interface Draft {
   markdown: string;
   status: string;
   visibility: string;
+  kind?: DraftKind;
+  reportDate?: string | null;
   version: number;
   publishedVersion?: number | null;
   publishedAt?: string | null;
@@ -30,6 +33,16 @@ export interface DraftInput {
   tags: string[];
   cover: string;
   markdown: string;
+  kind?: DraftKind;
+  reportDate?: string;
+  visibility?: "public" | "private";
+}
+
+export interface ReportWeekResponse {
+  weekStart: string;
+  weekEnd: string;
+  weekly: Draft | null;
+  dailies: Draft[];
 }
 
 export interface PublishInput {
@@ -156,8 +169,14 @@ export class Api {
     return this.request("POST", "/cli/logout");
   }
 
-  async listDrafts(): Promise<DraftSummary[]> {
-    return (await this.request<DraftSummary[] | null>("GET", "/drafts")) ?? [];
+  async listDrafts(kind?: DraftKind | "report"): Promise<DraftSummary[]> {
+    const qs = kind ? `?kind=${encodeURIComponent(kind)}` : "";
+    return (await this.request<DraftSummary[] | null>("GET", `/drafts${qs}`)) ?? [];
+  }
+
+  getReportWeek(week: string, includeDrafts = true): Promise<ReportWeekResponse> {
+    const qs = includeDrafts ? "?includeDrafts=true" : "";
+    return this.request("GET", `/reports/week/${encodeURIComponent(week)}${qs}`);
   }
 
   getDraft(id: ID): Promise<Draft> {

@@ -91,6 +91,9 @@ export async function pushFile(
     tags: meta.tags,
     cover,
     markdown,
+    ...(meta.kind ? { kind: meta.kind } : {}),
+    ...(meta.reportDate ? { reportDate: meta.reportDate } : {}),
+    ...(meta.kind && meta.kind !== "post" ? { visibility: "private" as const } : {}),
   };
 
   if (opts.dryRun) {

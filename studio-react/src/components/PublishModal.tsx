@@ -63,12 +63,14 @@ export default function PublishModal({
   const [newProjectName, setNewProjectName] = useState("");
   const [creatingProject, setCreatingProject] = useState(false);
 
+  const isReport = draft.kind === "daily" || draft.kind === "weekly";
+
   useEffect(() => {
     if (open) {
       form.setFieldsValue({
-        projectId: draft.projectId ?? null,
+        projectId: isReport ? null : (draft.projectId ?? null),
         tags: draft.tags ?? [],
-        visibility: draft.visibility,
+        visibility: isReport ? "private" : draft.visibility,
         scheduledPublishAt: null,
         publishedAt: null,
         syncCreatedAt: false,
@@ -78,7 +80,7 @@ export default function PublishModal({
       setNewProjectName("");
       setNewTagName("");
     }
-  }, [open, draft, form]);
+  }, [open, draft, form, isReport]);
 
   const scheduledTime = Form.useWatch("scheduledPublishAt", form) as unknown as
     | Dayjs
@@ -168,7 +170,7 @@ export default function PublishModal({
 
   return (
     <Modal
-      title="发布文章"
+      title={isReport ? "发布工作日志" : "发布文章"}
       open={open}
       onCancel={onClose}
       width={520}
@@ -185,48 +187,50 @@ export default function PublishModal({
       <Form<PublishFormFields> form={form} layout="vertical">
         <Form.Item label={<Label icon={<FiLink size={13} />} text="访问地址" />}>
           <Input
-            value={`/blog/posts/${draft.slug || "（未生成）"}`}
+            value={`${isReport ? "/blog/reports/" : "/blog/posts/"}${draft.slug || "（未生成）"}`}
             readOnly
             className="font-mono text-sm"
           />
         </Form.Item>
 
-        <Form.Item
-          label={<Label icon={<FiLayers size={13} />} text="项目归属（可选）" />}
-          name="projectId"
-        >
-          <Select
-            allowClear
-            placeholder="无归属"
-            options={projectOptions}
-            dropdownRender={(menu) => (
-              <>
-                {menu}
-                <Divider style={{ margin: "8px 0" }} />
-                <div className="flex items-center gap-2 px-1 pb-1">
-                  <Input
-                    placeholder="新建项目名称"
-                    value={newProjectName}
-                    onChange={(e) => setNewProjectName(e.target.value)}
-                    onPressEnter={(e) => {
-                      e.preventDefault();
-                      handleCreateProject();
-                    }}
-                    className="flex-1"
-                  />
-                  <Button
-                    type="text"
-                    icon={<FiPlus size={14} />}
-                    onClick={handleCreateProject}
-                    loading={creatingProject}
-                  >
-                    新建
-                  </Button>
-                </div>
-              </>
-            )}
-          />
-        </Form.Item>
+        {!isReport && (
+          <Form.Item
+            label={<Label icon={<FiLayers size={13} />} text="项目归属（可选）" />}
+            name="projectId"
+          >
+            <Select
+              allowClear
+              placeholder="无归属"
+              options={projectOptions}
+              dropdownRender={(menu) => (
+                <>
+                  {menu}
+                  <Divider style={{ margin: "8px 0" }} />
+                  <div className="flex items-center gap-2 px-1 pb-1">
+                    <Input
+                      placeholder="新建项目名称"
+                      value={newProjectName}
+                      onChange={(e) => setNewProjectName(e.target.value)}
+                      onPressEnter={(e) => {
+                        e.preventDefault();
+                        handleCreateProject();
+                      }}
+                      className="flex-1"
+                    />
+                    <Button
+                      type="text"
+                      icon={<FiPlus size={14} />}
+                      onClick={handleCreateProject}
+                      loading={creatingProject}
+                    >
+                      新建
+                    </Button>
+                  </div>
+                </>
+              )}
+            />
+          </Form.Item>
+        )}
 
         <Form.Item
           label={<Label icon={<FiTag size={13} />} text="标签（可选，多选）" />}
@@ -273,11 +277,17 @@ export default function PublishModal({
           rules={[{ required: true }]}
         >
           <Radio.Group
+            disabled={isReport}
             options={[
               { value: "public", label: "公开 — 任何人可读" },
               { value: "private", label: "仅自己可见" },
             ]}
           />
+          {isReport && (
+            <div className="mt-1 text-[11px] text-slate-400">
+              日报与周报仅管理员可见，发布后不会进入公开博客
+            </div>
+          )}
         </Form.Item>
 
         <Divider style={{ margin: "12px 0" }} />
