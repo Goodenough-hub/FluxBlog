@@ -1,0 +1,1080 @@
+---
+import type { Post } from "@/utils/blogTypes";
+import { renderMarkdown } from "@/utils/renderMarkdown";
+import {
+  formatWeekdayZh,
+  getIsoWeekKey,
+  getWeekSunday,
+  groupWeeksByMonth,
+} from "@/utils/reports";
+
+type Props = {
+  reports: Post[];
+  includeDrafts: boolean;
+  initialSlug?: string;
+};
+
+const { reports, includeDrafts, initialSlug } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+
+const months = groupWeeksByMonth(reports);
+
+// 按侧栏展示顺序（最新月→最新周→周报→倒序日报）拍平列表，便于上一篇/下一篇切换。
+const orderedReports: Post[] = [];
+for (const m of months) {
+  for (const w of m.weeks) {
+    if (w.weekly) orderedReports.push(w.weekly);
+    for (const d of w.dailies) orderedReports.push(d);
+  }
+}
+
+const activeReport =
+  (initialSlug ? orderedReports.find(r => r.slug === initialSlug) : undefined) ??
+  orderedReports[0] ??
+  null;
+
+const htmlMap = new Map<number, string>();
+await Promise.all(
+  orderedReports.map(async r => {
+    const html = await renderMarkdown(r.markdown || "_暂无内容_");
+    htmlMap.set(r.id, html);
+  })
+);
+
+function metaLabel(r: Post): string {
+  const dateStr = r.reportDate || r.updatedAt.slice(0, 10);
+  if (r.kind === "weekly") {
+    return `${getIsoWeekKey(dateStr)} · ${dateStr} ~ ${getWeekSunday(dateStr)}`;
+  }
+  return `${dateStr} · ${formatWeekdayZh(dateStr)}`;
+}
+
+const dailyCount = orderedReports.filter(r => r.kind === "daily").length;
+const weeklyCount = orderedReports.filter(r => r.kind === "weekly").length;
+const toggleDraftsHref = includeDrafts ? `${base}reports/` : `${base}reports/?drafts=1`;
+---
+
+<div id="radar-app" data-base={base} data-initial-slug={activeReport?.slug ?? ""}>
+  <header id="radar-hdr">
+    <div class="radar-brand">
+      <span class="radar-signal" aria-hidden="true"></span>
+      <a href={`${base}reports/`} class="radar-brand-title">
+        工作日志<em>·reports</em>
+      </a>
+      <span class="radar-badge-admin">仅管理员</span>
+    </div>
+
+    <div class="radar-hdr-right">
+      <a
+        href={toggleDraftsHref}
+        class:list={["radar-btn", { active: includeDrafts }]}
+        title="切换是否显示未发布草稿"
+      >
+        {includeDrafts ? "已含草稿 ✓" : "仅已发布"}
+      </a>
+      <a
+        id="radar-edit-btn"
+        href={activeReport ? `${base}studio-app/#/editor/${activeReport.id}` : `${base}studio-app/`}
+        class="radar-btn"
+      >
+        编辑当前
+      </a>
+      <a href={`${base}studio-app/`} class="radar-btn radar-btn-hide-sm">
+        Studio
+      </a>
+      <a href={base} class="radar-btn radar-btn-hide-sm">
+        博客
+      </a>
+      <button id="theme-btn" class="radar-btn" type="button" title="切换主题" aria-label="auto">
+        <span id="radar-theme-label">主题</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="radar-body">
+    <aside id="radar-sidebar">
+      <div id="radar-mob-toggle" role="button" tabindex="0" aria-expanded="false">
+        <span>☰</span>
+        <span id="radar-mob-current">
+          {activeReport ? `${activeReport.kind === "weekly" ? "周报" : "日报"} · ${activeReport.title}` : "选择报告"}
+        </span>
+      </div>
+
+      <div class="radar-side-label">
+        REPORTS · 周报 {weeklyCount} / 日报 {dailyCount}
+      </div>
+
+      <div class="radar-search-wrap">
+        <input
+          id="radar-search-input"
+          type="search"
+          placeholder="搜索全文、标题或日期…"
+          autocomplete="off"
+        />
+        <div id="radar-search-status"></div>
+      </div>
+
+      <nav id="radar-nav" aria-label="日报与周报目录">
+        {months.length === 0 ? (
+          <div class="radar-side-empty">
+            暂无{includeDrafts ? "" : "已发布的"}日报或周报
+          </div>
+        ) : (
+          months.map((m, mIdx) => {
+            const monthHasActive = m.weeks.some(
+              w =>
+                w.weekly?.slug === activeReport?.slug ||
+                w.dailies.some(d => d.slug === activeReport?.slug)
+            );
+            return (
+              <div
+                class:list={["radar-month-group", { open: mIdx === 0 || monthHasActive }]}
+                data-month={m.monthKey}
+              >
+                <div class:list={["radar-month-hdr", { lit: monthHasActive }]} data-toggle-month>
+                  <span>{m.monthKey}</span>
+                  <span class="radar-arr">▸</span>
+                </div>
+                <div class="radar-month-body">
+                  {m.weeks.map((w, wIdx) => {
+                    const weekHasActive =
+                      w.weekly?.slug === activeReport?.slug ||
+                      w.dailies.some(d => d.slug === activeReport?.slug);
+                    return (
+                      <div
+                        class:list={[
+                          "radar-week-group",
+                          { open: (mIdx === 0 && wIdx <= 1) || weekHasActive },
+                        ]}
+                        data-week={w.weekStart}
+                      >
+                        <div
+                          class:list={["radar-week-hdr", { lit: weekHasActive }]}
+                          data-toggle-week
+                        >
+                          <span>
+                            {w.weekKey} · {w.weekStart.slice(5)}~{w.weekEnd.slice(5)}
+                          </span>
+                          <span class="radar-arr">▸</span>
+                        </div>
+                        <div class="radar-rpt-list">
+                          {w.weekly && (
+                            <button
+                              type="button"
+                              class:list={[
+                                "radar-rpt-btn radar-rpt-weekly",
+                                { active: w.weekly.slug === activeReport?.slug },
+                              ]}
+                              data-slug={w.weekly.slug}
+                            >
+                              <span class="radar-pill radar-pill-weekly">周报</span>
+                              <span class="radar-rpt-title">{w.weekly.title}</span>
+                              {w.weekly.status !== "published" && (
+                                <span class="radar-pill-draft">草稿</span>
+                              )}
+                            </button>
+                          )}
+                          {w.dailies.map(d => {
+                            const ds = d.reportDate || d.updatedAt.slice(0, 10);
+                            return (
+                              <button
+                                type="button"
+                                class:list={[
+                                  "radar-rpt-btn",
+                                  { active: d.slug === activeReport?.slug },
+                                ]}
+                                data-slug={d.slug}
+                              >
+                                <span class="radar-rpt-date">{ds.slice(5)}</span>
+                                <span class="radar-rpt-wd">{formatWeekdayZh(ds)}</span>
+                                <span class="radar-rpt-title">{d.title}</span>
+                                {d.status !== "published" && (
+                                  <span class="radar-pill-draft">草稿</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </nav>
+    </aside>
+
+    <main id="radar-cwrap">
+      <div id="radar-content">
+        {activeReport ? (
+          <div class="radar-article-wrap fade">
+            <div class="radar-article-meta">
+              <div class="radar-article-badges">
+                <span
+                  class:list={[
+                    "radar-pill",
+                    activeReport.kind === "weekly" ? "radar-pill-weekly" : "radar-pill-daily",
+                  ]}
+                >
+                  {activeReport.kind === "weekly" ? "周报" : "日报"}
+                </span>
+                <span class="radar-meta-date">{metaLabel(activeReport)}</span>
+                {activeReport.status !== "published" && (
+                  <span class="radar-pill-draft">草稿</span>
+                )}
+              </div>
+              <div class="radar-nav-arrows">
+                <button type="button" id="radar-prev-btn" class="radar-btn">← 上一篇</button>
+                <button type="button" id="radar-next-btn" class="radar-btn">下一篇 →</button>
+              </div>
+            </div>
+            <h1 class="radar-article-title">{activeReport.title}</h1>
+            {activeReport.description && (
+              <p class="radar-article-desc">{activeReport.description}</p>
+            )}
+            <hr class="radar-divider" />
+            <article
+              class="radar-md app-prose max-w-none"
+              set:html={htmlMap.get(activeReport.id) ?? ""}
+            />
+          </div>
+        ) : (
+          <div class="radar-empty-main">
+            <div class="radar-empty-icon">📡</div>
+            <p>暂无{includeDrafts ? "" : "已发布的"}日报或周报</p>
+            <a href={`${base}studio-app/`} class="radar-btn active">
+              前往 Studio 写作
+            </a>
+          </div>
+        )}
+      </div>
+    </main>
+  </div>
+
+  {/* 服务端预渲染好的每篇报告快照，切换时零延迟替换 #radar-content 并支持全文检索 */}
+  <div id="radar-store" hidden>
+    {orderedReports.map(r => (
+      <template
+        data-report-slug={r.slug}
+        data-report-id={String(r.id)}
+        data-report-kind={r.kind || "daily"}
+        data-report-title={r.title}
+        data-report-desc={r.description || ""}
+        data-report-date={metaLabel(r)}
+        data-report-status={r.status}
+        data-report-search={`${r.title} ${r.reportDate || ""} ${r.slug} ${r.markdown || ""}`.toLowerCase()}
+      >
+        <div class="radar-article-wrap fade">
+          <div class="radar-article-meta">
+            <div class="radar-article-badges">
+              <span
+                class:list={[
+                  "radar-pill",
+                  r.kind === "weekly" ? "radar-pill-weekly" : "radar-pill-daily",
+                ]}
+              >
+                {r.kind === "weekly" ? "周报" : "日报"}
+              </span>
+              <span class="radar-meta-date">{metaLabel(r)}</span>
+              {r.status !== "published" && <span class="radar-pill-draft">草稿</span>}
+            </div>
+            <div class="radar-nav-arrows">
+              <button type="button" data-nav="prev" class="radar-btn">← 上一篇</button>
+              <button type="button" data-nav="next" class="radar-btn">下一篇 →</button>
+            </div>
+          </div>
+          <h1 class="radar-article-title">{r.title}</h1>
+          {r.description && <p class="radar-article-desc">{r.description}</p>}
+          <hr class="radar-divider" />
+          <article
+            class="radar-md app-prose max-w-none"
+            set:html={htmlMap.get(r.id) ?? ""}
+          />
+        </div>
+      </template>
+    ))}
+  </div>
+</div>
+
+<style is:global>
+  :root,
+  [data-theme="light"] {
+    --r-bg: #fafbfc;
+    --r-bg-side: #f0f2f5;
+    --r-bg-hover: #e8ecf1;
+    --r-bg-active: #dde3ea;
+    --r-border: #d2d8e0;
+    --r-text: #1c1e26;
+    --r-muted: #5a6678;
+    --r-dim: #8b97a8;
+    --r-accent: #b57200;
+    --r-accent-bg: rgba(181, 114, 0, 0.09);
+    --r-weekly: #6d28d9;
+    --r-weekly-bg: rgba(109, 40, 217, 0.09);
+    --r-code-bg: #f3f5f8;
+    --r-link: #0451a5;
+  }
+
+  [data-theme="dark"] {
+    --r-bg: #0b0d14;
+    --r-bg-side: #080a10;
+    --r-bg-hover: #12151f;
+    --r-bg-active: #1a1e2e;
+    --r-border: #1e2235;
+    --r-text: #c9d1d9;
+    --r-muted: #7c879c;
+    --r-dim: #4d576d;
+    --r-accent: #e8a03d;
+    --r-accent-bg: rgba(232, 160, 61, 0.11);
+    --r-weekly: #c084fc;
+    --r-weekly-bg: rgba(192, 132, 252, 0.12);
+    --r-code-bg: #0d1017;
+    --r-link: #79b8ff;
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    background: var(--r-bg);
+    color: var(--r-text);
+    overflow: hidden;
+  }
+
+  #radar-app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background: var(--r-bg);
+    color: var(--r-text);
+  }
+
+  /* ── Top Header ── */
+  #radar-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 20px;
+    height: 50px;
+    background: var(--r-bg-side);
+    border-bottom: 1px solid var(--r-border);
+    flex-shrink: 0;
+  }
+
+  .radar-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .radar-signal {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--r-accent);
+    box-shadow: 0 0 8px var(--r-accent);
+    flex-shrink: 0;
+    animation: radar-blink 2.4s ease-in-out infinite;
+  }
+
+  @keyframes radar-blink {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  .radar-brand-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--r-text);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .radar-brand-title em {
+    color: var(--r-accent);
+    font-style: normal;
+    margin-left: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+  }
+
+  .radar-badge-admin {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--r-border);
+    color: var(--r-muted);
+    white-space: nowrap;
+  }
+
+  .radar-hdr-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .radar-btn {
+    background: none;
+    border: 1px solid var(--r-border);
+    color: var(--r-muted);
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 11px;
+    line-height: 1.4;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+  }
+
+  .radar-btn:hover:not(:disabled) {
+    border-color: var(--r-accent);
+    color: var(--r-accent);
+  }
+
+  .radar-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .radar-btn.active {
+    border-color: var(--r-accent);
+    color: var(--r-accent);
+    background: var(--r-accent-bg);
+  }
+
+  /* ── Split Body ── */
+  #radar-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* ── Sidebar ── */
+  #radar-sidebar {
+    width: 310px;
+    flex-shrink: 0;
+    background: var(--r-bg-side);
+    border-right: 1px solid var(--r-border);
+    overflow-y: auto;
+    padding: 10px 0 24px;
+  }
+
+  #radar-sidebar::-webkit-scrollbar {
+    width: 4px;
+  }
+  #radar-sidebar::-webkit-scrollbar-thumb {
+    background: var(--r-dim);
+    border-radius: 2px;
+  }
+
+  .radar-side-label {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--r-dim);
+    padding: 4px 16px 10px;
+  }
+
+  .radar-search-wrap {
+    padding: 0 12px 10px;
+  }
+
+  #radar-search-input {
+    width: 100%;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--r-border);
+    border-radius: 5px;
+    background: var(--r-bg);
+    color: var(--r-text);
+    font-size: 12px;
+  }
+
+  #radar-search-input:focus {
+    outline: none;
+    border-color: var(--r-accent);
+    box-shadow: 0 0 0 2px var(--r-accent-bg);
+  }
+
+  #radar-search-status {
+    min-height: 15px;
+    margin-top: 4px;
+    font-size: 10px;
+    color: var(--r-muted);
+  }
+
+  .radar-side-empty {
+    padding: 20px 16px;
+    font-size: 12px;
+    color: var(--r-muted);
+  }
+
+  /* ── Tree Groups ── */
+  .radar-month-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 14px;
+    cursor: pointer;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--r-muted);
+    letter-spacing: 0.06em;
+    user-select: none;
+    transition: color 0.15s;
+  }
+
+  .radar-month-hdr:hover {
+    color: var(--r-text);
+  }
+
+  .radar-month-hdr.lit {
+    color: var(--r-accent);
+  }
+
+  .radar-arr {
+    font-size: 10px;
+    transition: transform 0.18s;
+    display: inline-block;
+  }
+
+  .radar-month-group.open > .radar-month-hdr .radar-arr {
+    transform: rotate(90deg);
+  }
+
+  .radar-month-body {
+    display: none;
+  }
+
+  .radar-month-group.open > .radar-month-body {
+    display: block;
+  }
+
+  .radar-week-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 14px 5px 22px;
+    cursor: pointer;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--r-muted);
+    user-select: none;
+    transition: color 0.15s;
+  }
+
+  .radar-week-hdr:hover {
+    color: var(--r-text);
+  }
+
+  .radar-week-hdr.lit {
+    color: var(--r-accent);
+  }
+
+  .radar-week-group.open > .radar-week-hdr .radar-arr {
+    transform: rotate(90deg);
+  }
+
+  .radar-rpt-list {
+    display: none;
+    padding-bottom: 4px;
+  }
+
+  .radar-week-group.open > .radar-rpt-list {
+    display: block;
+  }
+
+  .radar-rpt-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 6px 14px 6px 26px;
+    background: none;
+    border: none;
+    border-left: 2px solid transparent;
+    text-align: left;
+    cursor: pointer;
+    font-size: 12.5px;
+    color: var(--r-muted);
+    transition: color 0.12s, background-color 0.12s, border-color 0.12s;
+  }
+
+  .radar-rpt-btn:hover {
+    background: var(--r-bg-hover);
+    color: var(--r-text);
+  }
+
+  .radar-rpt-btn.active {
+    color: var(--r-accent);
+    border-left-color: var(--r-accent);
+    background: var(--r-accent-bg);
+    font-weight: 600;
+  }
+
+  .radar-rpt-btn.search-hit:not(.active) {
+    color: var(--r-text);
+    background: linear-gradient(90deg, var(--r-accent-bg), transparent);
+  }
+
+  .radar-rpt-btn.search-dim {
+    opacity: 0.38;
+  }
+
+  .radar-rpt-date {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+
+  .radar-rpt-wd {
+    font-size: 11px;
+    color: var(--r-dim);
+    flex-shrink: 0;
+  }
+
+  .radar-rpt-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .radar-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+
+  .radar-pill-weekly {
+    color: var(--r-weekly);
+    background: var(--r-weekly-bg);
+  }
+
+  .radar-pill-daily {
+    color: var(--r-accent);
+    background: var(--r-accent-bg);
+  }
+
+  .radar-pill-draft {
+    font-size: 10px;
+    padding: 0 5px;
+    border-radius: 3px;
+    border: 1px solid var(--r-border);
+    color: var(--r-muted);
+    flex-shrink: 0;
+  }
+
+  /* ── Content Reader Pane ── */
+  #radar-cwrap {
+    flex: 1;
+    overflow-y: auto;
+    background: var(--r-bg);
+  }
+
+  #radar-cwrap::-webkit-scrollbar {
+    width: 6px;
+  }
+  #radar-cwrap::-webkit-scrollbar-thumb {
+    background: var(--r-dim);
+    border-radius: 3px;
+  }
+
+  #radar-content {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 32px 48px 72px;
+  }
+
+  @keyframes radar-fadein {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .fade {
+    animation: radar-fadein 0.22s ease;
+  }
+
+  .radar-article-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .radar-article-badges {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .radar-meta-date {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    color: var(--r-muted);
+  }
+
+  .radar-nav-arrows {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .radar-article-title {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    color: var(--r-text);
+    margin: 0;
+  }
+
+  .radar-article-desc {
+    margin-top: 8px;
+    font-size: 14px;
+    color: var(--r-muted);
+  }
+
+  .radar-divider {
+    border: none;
+    border-top: 1px solid var(--r-border);
+    margin: 20px 0 24px;
+  }
+
+  /* 覆盖 app-prose 默认配色，使其贴合双栏阅读区主题 */
+  .radar-md.app-prose {
+    color: var(--r-text);
+    font-size: 15.5px;
+    line-height: 1.8;
+  }
+  .radar-md.app-prose h1,
+  .radar-md.app-prose h2,
+  .radar-md.app-prose h3,
+  .radar-md.app-prose h4 {
+    color: var(--r-text);
+  }
+  .radar-md.app-prose h2 {
+    border-bottom: 1px solid var(--r-border);
+    padding-bottom: 6px;
+  }
+  .radar-md.app-prose a {
+    color: var(--r-link);
+  }
+  .radar-md.app-prose blockquote {
+    border-left-color: var(--r-accent);
+    color: var(--r-muted);
+  }
+  .radar-md.app-prose hr {
+    border-color: var(--r-border);
+  }
+  .radar-md.app-prose th,
+  .radar-md.app-prose td {
+    border-color: var(--r-border);
+  }
+
+  .radar-empty-main {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    height: 280px;
+    color: var(--r-muted);
+    font-size: 13px;
+  }
+
+  .radar-empty-icon {
+    font-size: 34px;
+    opacity: 0.45;
+  }
+
+  /* ── Mobile ── */
+  #radar-mob-toggle {
+    display: none;
+  }
+
+  @media (max-width: 768px) {
+    body {
+      overflow: auto;
+    }
+    #radar-app {
+      height: auto;
+      min-height: 100vh;
+    }
+    #radar-hdr {
+      padding: 0 12px;
+    }
+    .radar-btn-hide-sm,
+    .radar-badge-admin {
+      display: none;
+    }
+    #radar-body {
+      flex-direction: column;
+      overflow: visible;
+    }
+    #radar-sidebar {
+      width: 100%;
+      border-right: none;
+      border-bottom: 1px solid var(--r-border);
+      max-height: 46px;
+      overflow: hidden;
+      padding: 0;
+      transition: max-height 0.25s ease;
+    }
+    #radar-sidebar.open {
+      max-height: 62vh;
+      overflow-y: auto;
+      padding-bottom: 12px;
+    }
+    #radar-mob-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 46px;
+      padding: 0 16px;
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--r-muted);
+      border-bottom: 1px solid transparent;
+    }
+    #radar-sidebar.open #radar-mob-toggle {
+      border-bottom-color: var(--r-border);
+    }
+    .radar-side-label {
+      margin-top: 8px;
+    }
+    #radar-cwrap {
+      overflow: visible;
+    }
+    #radar-content {
+      padding: 20px 16px 48px;
+    }
+    .radar-article-title {
+      font-size: 20px;
+    }
+  }
+</style>
+
+<script>
+  (function () {
+    const app = document.getElementById("radar-app");
+    if (!app) return;
+    const base = app.dataset.base || "/blog/";
+    const initialSlug = app.dataset.initialSlug || "";
+
+    const sidebar = document.getElementById("radar-sidebar");
+    const mobToggle = document.getElementById("radar-mob-toggle");
+    const mobCurrent = document.getElementById("radar-mob-current");
+    const contentEl = document.getElementById("radar-content");
+    const cwrapEl = document.getElementById("radar-cwrap");
+    const editBtn = document.getElementById("radar-edit-btn") as HTMLAnchorElement | null;
+    const searchInput = document.getElementById("radar-search-input") as HTMLInputElement | null;
+    const searchStatus = document.getElementById("radar-search-status");
+    const themeLabel = document.getElementById("radar-theme-label");
+
+    const templates = Array.from(
+      document.querySelectorAll<HTMLTemplateElement>("#radar-store template[data-report-slug]")
+    );
+    const tplBySlug = new Map<string, HTMLTemplateElement>();
+    const slugOrder: string[] = [];
+    for (const t of templates) {
+      const s = t.dataset.reportSlug;
+      if (s) {
+        tplBySlug.set(s, t);
+        slugOrder.push(s);
+      }
+    }
+
+    function syncThemeLabel() {
+      if (!themeLabel) return;
+      const cur = document.documentElement.getAttribute("data-theme") || "dark";
+      themeLabel.textContent = cur === "dark" ? "◐ LIGHT" : "● DARK";
+    }
+    syncThemeLabel();
+    new MutationObserver(syncThemeLabel).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+
+    mobToggle?.addEventListener("click", () => {
+      const open = sidebar?.classList.toggle("open");
+      mobToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+
+    document.querySelectorAll("[data-toggle-month]").forEach(el => {
+      el.addEventListener("click", () => {
+        el.closest(".radar-month-group")?.classList.toggle("open");
+      });
+    });
+
+    document.querySelectorAll("[data-toggle-week]").forEach(el => {
+      el.addEventListener("click", () => {
+        el.closest(".radar-week-group")?.classList.toggle("open");
+      });
+    });
+
+    let currentSlug = initialSlug;
+
+    function updateNavButtons() {
+      const idx = slugOrder.indexOf(currentSlug);
+      const prevBtns = document.querySelectorAll<HTMLButtonElement>(
+        "#radar-prev-btn, [data-nav='prev']"
+      );
+      const nextBtns = document.querySelectorAll<HTMLButtonElement>(
+        "#radar-next-btn, [data-nav='next']"
+      );
+      prevBtns.forEach(b => {
+        b.disabled = idx <= 0;
+        b.onclick = () => {
+          if (idx > 0) selectReport(slugOrder[idx - 1]!, true);
+        };
+      });
+      nextBtns.forEach(b => {
+        b.disabled = idx < 0 || idx >= slugOrder.length - 1;
+        b.onclick = () => {
+          if (idx >= 0 && idx < slugOrder.length - 1) {
+            selectReport(slugOrder[idx + 1]!, true);
+          }
+        };
+      });
+    }
+
+    function selectReport(slug: string, updateHash = true) {
+      const tpl = tplBySlug.get(slug);
+      if (!tpl || !contentEl) return;
+
+      currentSlug = slug;
+      contentEl.innerHTML = "";
+      contentEl.appendChild(tpl.content.cloneNode(true));
+      if (cwrapEl) cwrapEl.scrollTop = 0;
+
+      const id = tpl.dataset.reportId || "";
+      const title = tpl.dataset.reportTitle || "";
+      const kind = tpl.dataset.reportKind === "weekly" ? "周报" : "日报";
+      if (editBtn) {
+        editBtn.href = id ? `${base}studio-app/#/editor/${id}` : `${base}studio-app/`;
+      }
+      if (mobCurrent) {
+        mobCurrent.textContent = `${kind} · ${title}`;
+      }
+      document.title = `${title} | 工作日志`;
+
+      document.querySelectorAll(".radar-rpt-btn").forEach(btn => {
+        const isActive = (btn as HTMLElement).dataset.slug === slug;
+        btn.classList.toggle("active", isActive);
+      });
+      document.querySelectorAll(".radar-week-hdr").forEach(h => h.classList.remove("lit"));
+      document.querySelectorAll(".radar-month-hdr").forEach(h => h.classList.remove("lit"));
+
+      const activeBtn = document.querySelector<HTMLElement>(
+        `.radar-rpt-btn[data-slug="${CSS.escape(slug)}"]`
+      );
+      if (activeBtn) {
+        const wkGrp = activeBtn.closest(".radar-week-group");
+        const moGrp = activeBtn.closest(".radar-month-group");
+        wkGrp?.classList.add("open");
+        wkGrp?.querySelector(".radar-week-hdr")?.classList.add("lit");
+        moGrp?.classList.add("open");
+        moGrp?.querySelector(".radar-month-hdr")?.classList.add("lit");
+        activeBtn.scrollIntoView({ block: "nearest" });
+      }
+
+      if (updateHash) {
+        history.replaceState(null, "", `#${encodeURIComponent(slug)}`);
+      }
+      if (window.innerWidth <= 768) {
+        sidebar?.classList.remove("open");
+        mobToggle?.setAttribute("aria-expanded", "false");
+      }
+
+      updateNavButtons();
+      (window as any).__loadMermaid?.();
+    }
+
+    document.querySelectorAll<HTMLButtonElement>(".radar-rpt-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const slug = btn.dataset.slug;
+        if (slug) selectReport(slug, true);
+      });
+    });
+
+    // Hash 支持：如 /blog/reports/#daily-2026-12-03
+    function applyHashFromUrl() {
+      const raw = decodeURIComponent(location.hash.replace(/^#/, "")).trim();
+      if (raw && tplBySlug.has(raw) && raw !== currentSlug) {
+        selectReport(raw, false);
+      }
+    }
+    window.addEventListener("hashchange", applyHashFromUrl);
+
+    // 全文检索：匹配 title + date + markdown
+    let searchTimer: number | undefined;
+    function applySearch(q: string) {
+      const needle = q.trim().toLowerCase();
+      let hits = 0;
+
+      document.querySelectorAll<HTMLButtonElement>(".radar-rpt-btn").forEach(btn => {
+        const slug = btn.dataset.slug || "";
+        const tpl = tplBySlug.get(slug);
+        if (!needle) {
+          btn.classList.remove("search-hit", "search-dim");
+          return;
+        }
+        const hay = tpl?.dataset.reportSearch || "";
+        const matched = hay.includes(needle);
+        btn.classList.toggle("search-hit", matched);
+        btn.classList.toggle("search-dim", !matched);
+        if (matched) {
+          hits += 1;
+          btn.closest(".radar-week-group")?.classList.add("open");
+          btn.closest(".radar-month-group")?.classList.add("open");
+        }
+      });
+
+      if (searchStatus) {
+        searchStatus.textContent = needle ? `匹配 ${hits} 篇` : "";
+      }
+    }
+
+    searchInput?.addEventListener("input", () => {
+      window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(() => applySearch(searchInput.value), 120);
+    });
+
+    updateNavButtons();
+    applyHashFromUrl();
+  })();
+</script>

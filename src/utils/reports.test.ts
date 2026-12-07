@@ -7,6 +7,7 @@ import {
   getWeekSunday,
   groupDailiesByMonth,
   groupReportsByWeek,
+  groupWeeksByMonth,
 } from "./reports";
 
 function makeReport(overrides: Partial<Post>): Post {
@@ -49,10 +50,19 @@ describe("reports utils", () => {
     expect(groups[0]!.weekKey).toBe("2026-W50");
     expect(groups[0]!.weekly?.slug).toBe("weekly-2026-w50");
     expect(groups[0]!.dailies.map(d => d.reportDate)).toEqual([
-      "2026-12-07",
       "2026-12-09",
+      "2026-12-07",
     ]);
     expect(groups[1]!.weekStart).toBe("2026-11-30");
+    // 2026-11-30 周一所在的 ISO 周（W49）周四是 12-03，归属 2026-12 月
+    const months = groupWeeksByMonth([
+      makeReport({ id: 1, kind: "daily", reportDate: "2026-12-07" }),
+      makeReport({ id: 2, kind: "daily", reportDate: "2026-11-30" }),
+      makeReport({ id: 3, kind: "daily", reportDate: "2026-11-27" }),
+    ]);
+    expect(months.map(m => m.monthKey)).toEqual(["2026-12", "2026-11"]);
+    expect(months[0]!.weeks).toHaveLength(2);
+    expect(months[1]!.weeks).toHaveLength(1);
   });
 
   it("groups dailies by month descending", () => {

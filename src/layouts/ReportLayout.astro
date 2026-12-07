@@ -17,7 +17,6 @@ const { title = `工作日志 | ${site.title}` } = Astro.props;
 <html
   dir={site.dir ?? "ltr"}
   lang={Astro.currentLocale ?? site.lang}
-  class="overflow-y-scroll scroll-smooth"
 >
   <head>
     <meta charset="UTF-8" />
@@ -47,9 +46,7 @@ const { title = `工作日志 | ${site.title}` } = Astro.props;
       })();
     </script>
   </head>
-  <body
-    class="bg-background font-app text-foreground selection:bg-accent/75 selection:text-accent-foreground flex min-h-svh flex-col"
-  >
+  <body>
     <slot />
     <script>
       import "@/scripts/theme";
@@ -64,15 +61,18 @@ const { title = `工作日志 | ${site.title}` } = Astro.props;
         const { default: mermaid } = await import("mermaid");
         mermaid.initialize({ startOnLoad: false, theme: "default" });
         for (const node of Array.from(nodes)) {
+          if (node.getAttribute("data-rendered") === "1") continue;
           const id = "mmd-" + Math.random().toString(36).slice(2, 8);
           try {
             const { svg } = await mermaid.render(id, node.textContent ?? "");
             node.innerHTML = svg;
+            node.setAttribute("data-rendered", "1");
           } catch {
             node.classList.add("mermaid-error");
           }
         }
       }
+      (window as any).__loadMermaid = loadMermaid;
       loadMermaid();
     </script>
   </body>

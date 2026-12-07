@@ -4,8 +4,14 @@ export interface WeekGroup {
   weekKey: string;
   weekStart: string;
   weekEnd: string;
+  monthKey: string;
   weekly: Post | null;
   dailies: Post[];
+}
+
+export interface MonthGroup {
+  monthKey: string;
+  weeks: WeekGroup[];
 }
 
 const WEEKDAY_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
@@ -58,7 +64,14 @@ export function formatWeekdayZh(dateStr: string): string {
   return WEEKDAY_ZH[d.getUTCDay()] ?? "";
 }
 
-/** 将日报和周报按周聚合：周按最新倒序，每周内日报按周一→周日正序。 */
+/** 返回周一所在 ISO 周的归属月份（按周四所在年月，与 ISO 周一致）。 */
+export function getWeekMonthKey(weekMonday: string): string {
+  const d = parseUtcDate(weekMonday);
+  d.setUTCDate(d.getUTCDate() + 3);
+  return formatUtcDate(d).slice(0, 7);
+}
+
+/** 将日报和周报按周聚合：周按最新倒序，每周内日报按最新倒序（适配侧栏阅读顺序）。 */
 export function groupReportsByWeek(reports: Post[]): WeekGroup[] {
   const map = new Map<string, WeekGroup>();
   for (const r of reports) {
@@ -70,6 +83,7 @@ export function groupReportsByWeek(reports: Post[]): WeekGroup[] {
         weekKey: getIsoWeekKey(weekStart),
         weekStart,
         weekEnd: getWeekSunday(weekStart),
+        monthKey: getWeekMonthKey(weekStart),
         weekly: null,
         dailies: [],
       };
@@ -86,10 +100,24 @@ export function groupReportsByWeek(reports: Post[]): WeekGroup[] {
   );
   for (const g of groups) {
     g.dailies.sort((a, b) =>
-      (a.reportDate || "").localeCompare(b.reportDate || "")
+      (b.reportDate || "").localeCompare(a.reportDate || "")
     );
   }
   return groups;
+}
+
+/** 按月聚合周分组（倒序），用于双栏侧栏树状导航。 */
+export function groupWeeksByMonth(reports: Post[]): MonthGroup[] {
+  const weeks = groupReportsByWeek(reports);
+  const map = new Map<string, WeekGroup[]>();
+  for (const w of weeks) {
+    const arr = map.get(w.monthKey) ?? [];
+    arr.push(w);
+    map.set(w.monthKey, arr);
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([monthKey, wkList]) => ({ monthKey, weeks: wkList }));
 }
 
 /** 将日报按月份分组（倒序）。 */
