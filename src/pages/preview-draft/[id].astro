@@ -5,6 +5,7 @@ import BackToTopButton from "@/pages/posts/[...slug]/_components/BackToTopButton
 import TableOfContents from "@/components/TableOfContents.astro";
 import { extractHeadings } from "@/utils/extractHeadings";
 import { getDraft } from "@/utils/blogApi";
+import { withSsrAuth } from "@/utils/ssrAuth";
 import { renderMarkdown } from "@/utils/renderMarkdown";
 import config from "@/config";
 
@@ -18,22 +19,16 @@ if (!idParam || !Number.isFinite(id) || id <= 0) {
   return new Response("Not Found", { status: 404 });
 }
 
-const token = Astro.cookies.get("fluxblog_token")?.value;
-if (!token) {
-  return new Response("Unauthorized", { status: 401 });
-}
-
-let post;
-try {
-  post = await getDraft(id, token);
-} catch (err: any) {
-  return new Response(err?.message || "draft load failed", {
-    status: err?.status === 404 ? 404 : 401,
-  });
-}
-if (!post) {
+const authRes = await withSsrAuth(Astro, token => getDraft(id, token));
+if (authRes.status === "not_found") {
   return new Response("Not Found", { status: 404 });
 }
+if (authRes.status !== "ok") {
+  return new Response("Unauthorized", {
+    status: authRes.status === "forbidden" ? 403 : 401,
+  });
+}
+const post = authRes.data;
 
 const html = await renderMarkdown(post.markdown);
 const tocHeadings = extractHeadings(post.markdown);

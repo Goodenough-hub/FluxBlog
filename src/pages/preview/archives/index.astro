@@ -7,6 +7,7 @@ import Main from "@/components/Main.astro";
 import Footer from "@/components/Footer.astro";
 import Card from "@/components/Card.astro";
 import { listAllPostsForAdmin } from "@/utils/blogApi";
+import { withSsrAuth } from "@/utils/ssrAuth";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
 
@@ -20,22 +21,15 @@ if (!config.features.showArchives) {
   return Astro.redirect(getRelativeLocaleUrl(locale, "404"));
 }
 
-const token = Astro.cookies.get("fluxblog_token")?.value;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 const loginUrl = `${base}login/?next=${encodeURIComponent(Astro.url.pathname)}`;
-
-if (!token) {
-  return Astro.redirect(loginUrl, 302);
-}
-
 const t = useTranslations(locale);
 
-let posts;
-try {
-  posts = await listAllPostsForAdmin(token);
-} catch {
+const authRes = await withSsrAuth(Astro, token => listAllPostsForAdmin(token));
+if (authRes.status !== "ok") {
   return Astro.redirect(loginUrl, 302);
 }
+const posts = authRes.data;
 
 const monthFormatter = new Intl.DateTimeFormat(locale, { month: "long" });
 

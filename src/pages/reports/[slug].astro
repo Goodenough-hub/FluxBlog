@@ -2,6 +2,7 @@
 import ReportLayout from "@/layouts/ReportLayout.astro";
 import ReportsWorkspace from "@/components/ReportsWorkspace.astro";
 import { getAdminReportBySlug, listAdminReports } from "@/utils/blogApi";
+import { withSsrAuth } from "@/utils/ssrAuth";
 import type { Post } from "@/utils/blogTypes";
 
 export const prerender = false;
@@ -14,35 +15,27 @@ if (!slug) {
   return new Response("Not Found", { status: 404 });
 }
 
-const token = Astro.cookies.get("fluxblog_token")?.value;
-if (!token) {
-  return Astro.redirect(loginUrl, 302);
-}
-
 const includeDrafts = Astro.url.searchParams.get("drafts") === "1";
 
-let target: Post | undefined;
-let allReports: Post[] = [];
-let forbidden = false;
-let notFound = false;
-
-try {
-  [target, allReports] = await Promise.all([
+const authRes = await withSsrAuth(Astro, token =>
+  Promise.all([
     getAdminReportBySlug(token, slug, includeDrafts),
     listAdminReports(token, { includeDrafts }),
-  ]);
-} catch (err: any) {
-  if (err?.status === 403) forbidden = true;
-  else if (err?.status === 404) notFound = true;
-  else return Astro.redirect(loginUrl, 302);
-}
+  ])
+);
 
-if (forbidden) {
+if (authRes.status === "unauthorized") {
+  return Astro.redirect(loginUrl, 302);
+}
+if (authRes.status === "forbidden") {
   return new Response("Forbidden", { status: 403 });
 }
-if (notFound || !target) {
+if (authRes.status === "not_found") {
   return new Response("Not Found", { status: 404 });
 }
+
+const target: Post = authRes.data[0];
+let allReports: Post[] = authRes.data[1];
 
 // 若该条在草稿态但未传 ?drafts=1，确保它也在列表中
 if (!allReports.some(r => r.slug === target!.slug)) {

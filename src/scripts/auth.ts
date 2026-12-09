@@ -10,7 +10,7 @@ export const BLOG_API = import.meta.env.PUBLIC_BLOG_API || "/api/v1/blog";
 
 const SESSION_COOKIE = "fluxblog_session";
 
-let refreshPromise: Promise<boolean> | null = null;
+let refreshPromise: Promise<Response | null> | null = null;
 
 /** 读取 document.cookie 中某 key 的值（仅用于非 httpOnly 的 session 标志）。 */
 function getCookie(name: string): string | null {
@@ -49,17 +49,50 @@ export async function clearSession(): Promise<void> {
   }
 }
 
-/** 全局 mutex 刷新：并发 401 只发一次 refresh。成功返回 true。 */
-export function refresh(): Promise<boolean> {
+/** 校验浏览器会话，收到 401 时尝试续期一次。 */
+export async function verifySession(): Promise<{ ok: boolean; isAdmin: boolean }> {
+  const invalid = { ok: false, isAdmin: false };
+  if (!isLoggedIn()) return invalid;
+  try {
+    let res = await fetch(`${BLOG_API}/auth/me`, { credentials: "include" });
+    if (res.status === 401) {
+      const refreshed = await requestRefresh();
+      if (!refreshed?.ok) {
+        if (refreshed?.status === 401) clearSessionMarker();
+        return invalid;
+      }
+      res = await fetch(`${BLOG_API}/auth/me`, { credentials: "include" });
+    }
+    if (!res.ok) {
+      if (res.status === 401) clearSessionMarker();
+      return invalid;
+    }
+    const data = (await res.json()) as { isAdmin: boolean };
+    if (typeof data?.isAdmin !== "boolean") return invalid;
+    return { ok: true, isAdmin: data.isAdmin };
+  } catch {
+    return invalid;
+  }
+}
+
+function clearSessionMarker(): void {
+  document.cookie = `${SESSION_COOKIE}=; Max-Age=0; path=/; SameSite=Lax`;
+}
+
+function requestRefresh(): Promise<Response | null> {
   if (refreshPromise) return refreshPromise;
   refreshPromise = fetch(`${BLOG_API}/auth/refresh`, {
     method: "POST",
     credentials: "include",
   })
-    .then(r => r.ok)
-    .catch(() => false)
+    .catch(() => null)
     .finally(() => {
       refreshPromise = null;
     });
   return refreshPromise;
+}
+
+/** 全局 mutex 刷新：并发 401 只发一次 refresh。成功返回 true。 */
+export async function refresh(): Promise<boolean> {
+  return (await requestRefresh())?.ok === true;
 }

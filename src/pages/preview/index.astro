@@ -9,6 +9,7 @@ import ContributionGraph from "@/components/ContributionGraph.astro";
 import Footer from "@/components/Footer.astro";
 import Pagination from "@/components/Pagination.astro";
 import { listAllPostsForAdmin } from "@/utils/blogApi";
+import { withSsrAuth } from "@/utils/ssrAuth";
 import { joinPath } from "@/utils/withBase";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
@@ -17,22 +18,16 @@ import config from "@/config";
 // 与 /posts/ 同款 Card/Pagination 渲染，但数据源是 /admin-preview/posts（含私有）。
 export const prerender = false;
 
-const token = Astro.cookies.get("fluxblog_token")?.value;
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 const loginUrl = `${base}login/?next=${encodeURIComponent(Astro.url.pathname)}`;
 
-if (!token) {
+const authRes = await withSsrAuth(Astro, token => listAllPostsForAdmin(token));
+if (authRes.status !== "ok") {
   return Astro.redirect(loginUrl, 302);
 }
-
-let all: Awaited<ReturnType<typeof listAllPostsForAdmin>>;
-try {
-  all = await listAllPostsForAdmin(token);
-} catch {
-  return Astro.redirect(loginUrl, 302);
-}
+const all = authRes.data;
 
 const perPage = config.posts.perPage;
 const lastPage = Math.max(1, Math.ceil(all.length / perPage));

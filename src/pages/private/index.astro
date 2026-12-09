@@ -3,29 +3,24 @@ import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
 import { listMyPrivatePosts } from "@/utils/blogApi";
+import { withSsrAuth } from "@/utils/ssrAuth";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
 import "@/styles/studio.css";
 
-// 本人私有文档列表（SSR）。无登录/令牌失效 → 跳登录页。
+// 本人私有文档列表（SSR）。无登录/令牌失效 → 清理 cookie 并跳登录页。
 export const prerender = false;
 
-const token = Astro.cookies.get("fluxblog_token")?.value;
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 const loginUrl = `${base}login/?next=${encodeURIComponent(Astro.url.pathname)}`;
 
-if (!token) {
+const authRes = await withSsrAuth(Astro, token => listMyPrivatePosts(token));
+if (authRes.status !== "ok") {
   return Astro.redirect(loginUrl, 302);
 }
-
-let posts;
-try {
-  posts = await listMyPrivatePosts(token);
-} catch {
-  return Astro.redirect(loginUrl, 302);
-}
+const posts = authRes.data;
 ---
 
 <Layout title={`仅自己可见 | ${config.site.title}`}>

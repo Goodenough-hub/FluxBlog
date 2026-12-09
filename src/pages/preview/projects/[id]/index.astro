@@ -6,6 +6,7 @@ import Main from "@/components/Main.astro";
 import Card from "@/components/Card.astro";
 import Footer from "@/components/Footer.astro";
 import { getPublicProject, listAllPostsForAdmin } from "@/utils/blogApi";
+import { withSsrAuth } from "@/utils/ssrAuth";
 import config from "@/config";
 
 // admin 预览项目详情（SSR）。无登录/令牌失效 → 跳博客登录页。
@@ -19,11 +20,11 @@ if (isNaN(id) || id <= 0) {
   return new Response("Not Found", { status: 404 });
 }
 
-const token = Astro.cookies.get("fluxblog_token")?.value;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 const loginUrl = `${base}login/?next=${encodeURIComponent(Astro.url.pathname)}`;
 
-if (!token) {
+const authRes = await withSsrAuth(Astro, token => listAllPostsForAdmin(token));
+if (authRes.status !== "ok") {
   return Astro.redirect(loginUrl, 302);
 }
 
@@ -34,14 +35,7 @@ try {
   return new Response("Not Found", { status: 404 });
 }
 
-let all;
-try {
-  all = await listAllPostsForAdmin(token);
-} catch {
-  return Astro.redirect(loginUrl, 302);
-}
-
-const posts = all.filter(p => p.projectId === id);
+const posts = authRes.data.filter(p => p.projectId === id);
 ---
 
 <Layout title={`${project.name} | ${config.site.title}`}>

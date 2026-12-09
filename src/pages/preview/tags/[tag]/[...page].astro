@@ -8,6 +8,7 @@ import Card from "@/components/Card.astro";
 import Footer from "@/components/Footer.astro";
 import Pagination from "@/components/Pagination.astro";
 import { listAllPostsForAdmin } from "@/utils/blogApi";
+import { withSsrAuth } from "@/utils/ssrAuth";
 import { joinPath } from "@/utils/withBase";
 import { slugifyStr } from "@/utils/slugify";
 import config from "@/config";
@@ -29,17 +30,11 @@ if (!tag) {
   return new Response("Not Found", { status: 404 });
 }
 
-const token = Astro.cookies.get("fluxblog_token")?.value;
-if (!token) {
+const authRes = await withSsrAuth(Astro, token => listAllPostsForAdmin(token));
+if (authRes.status !== "ok") {
   return Astro.redirect(loginUrl, 302);
 }
-
-let all;
-try {
-  all = await listAllPostsForAdmin(token);
-} catch {
-  return Astro.redirect(loginUrl, 302);
-}
+const all = authRes.data;
 
 const tagName =
   all.flatMap(p => p.tags ?? []).find(name => slugifyStr(name) === tag) ?? tag;

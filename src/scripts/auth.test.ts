@@ -13,8 +13,8 @@ beforeEach(() => {
     get cookie() {
       return cookieStore;
     },
-    set cookie(_v: string) {
-      // 测试直接通过设置 cookieStore 模拟登录态，写入忽略。
+    set cookie(value: string) {
+      if (value.startsWith("fluxblog_session=;")) cookieStore = "";
     },
   });
   fetchMock = vi.fn();
@@ -24,7 +24,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-import { login, refresh, clearSession, isLoggedIn } from "./auth";
+import { login, refresh, clearSession, isLoggedIn, verifySession } from "./auth";
 
 describe("auth (cookie 模式)", () => {
   it("isLoggedIn：仅当 fluxblog_session=1 为真", () => {
@@ -76,5 +76,41 @@ describe("auth (cookie 模式)", () => {
     expect(String(url)).toMatch(/\/auth\/logout$/);
     expect((init as RequestInit).method).toBe("POST");
     expect((init as RequestInit).credentials).toBe("include");
+  });
+
+  it("verifySession：/auth/me 401 后 refresh 成功则返回 ok=true", async () => {
+    cookieStore = "fluxblog_session=1";
+    fetchMock
+      .mockResolvedValueOnce(new Response("expired", { status: 401 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ isAdmin: true }), { status: 200 })
+      );
+    const res = await verifySession();
+    expect(res).toEqual({ ok: true, isAdmin: true });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("verifySession：refresh 也失败时清掉 session 并返回 ok=false（防登录页死循环）", async () => {
+    cookieStore = "fluxblog_session=1";
+    fetchMock
+      .mockResolvedValueOnce(new Response("expired", { status: 401 }))
+      .mockResolvedValueOnce(new Response("expired", { status: 401 }));
+    const res = await verifySession();
+    expect(res).toEqual({ ok: false, isAdmin: false });
+    expect(isLoggedIn()).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["me", "refresh"])("verifySession：%s 暂时故障时保留 session", async endpoint => {
+    cookieStore = "fluxblog_session=1";
+    if (endpoint === "refresh") {
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    }
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+
+    expect(await verifySession()).toEqual({ ok: false, isAdmin: false });
+    expect(isLoggedIn()).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(endpoint === "refresh" ? 2 : 1);
   });
 });

@@ -6,6 +6,7 @@ import Main from "@/components/Main.astro";
 import Footer from "@/components/Footer.astro";
 import Card from "@/components/Card.astro";
 import { listAllPostsForAdmin } from "@/utils/blogApi";
+import { withSsrAuth } from "@/utils/ssrAuth";
 import { useTranslations } from "@/i18n";
 import config from "@/config";
 
@@ -17,30 +18,25 @@ export const prerender = false;
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 
-const token = Astro.cookies.get("fluxblog_token")?.value;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 const loginUrl = `${base}login/?next=${encodeURIComponent(Astro.url.pathname)}`;
-
-if (!token) {
-  return Astro.redirect(loginUrl, 302);
-}
 
 const rawQ = Astro.url.searchParams.get("q") ?? "";
 const q = rawQ.trim().toLowerCase();
 
-let items: Awaited<ReturnType<typeof listAllPostsForAdmin>> = [];
-if (q) {
-  try {
-    const all = await listAllPostsForAdmin(token);
-    items = all.filter(p =>
-      p.title.toLowerCase().includes(q) ||
-      p.description.toLowerCase().includes(q) ||
-      (p.tags ?? []).some(t => t.toLowerCase().includes(q))
-    );
-  } catch {
-    return Astro.redirect(loginUrl, 302);
-  }
+const authRes = await withSsrAuth(Astro, token => listAllPostsForAdmin(token));
+if (authRes.status !== "ok") {
+  return Astro.redirect(loginUrl, 302);
 }
+
+const items = q
+  ? authRes.data.filter(
+      p =>
+        p.title.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q) ||
+        (p.tags ?? []).some(t => t.toLowerCase().includes(q))
+    )
+  : [];
 ---
 
 <Layout title={`${t.pages.searchTitle} | ${config.site.title}`}>

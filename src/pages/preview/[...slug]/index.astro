@@ -7,6 +7,7 @@ import Tag from "@/components/Tag.astro";
 import { slugifyStr } from "@/utils/slugify";
 import { toTransitionName } from "@/utils/toTransitionName";
 import { getAdminPreviewPost } from "@/utils/blogApi";
+import { withSsrAuth } from "@/utils/ssrAuth";
 import { renderMarkdown } from "@/utils/renderMarkdown";
 import BackButton from "@/pages/posts/[...slug]/_components/BackButton.astro";
 import BackToTopButton from "@/pages/posts/[...slug]/_components/BackToTopButton.astro";
@@ -29,22 +30,16 @@ if (!slug) {
   return new Response("Not Found", { status: 404 });
 }
 
-const token = Astro.cookies.get("fluxblog_token")?.value;
-if (!token) {
-  return Astro.redirect(loginUrl, 302);
-}
-
-let post;
-let notFound = false;
-try {
-  post = await getAdminPreviewPost(slug, token);
-} catch (err: any) {
-  if (err?.status === 404) notFound = true;
-  else return Astro.redirect(loginUrl, 302); // 401/403 → 登录
-}
-if (notFound || !post) {
+const authRes = await withSsrAuth(Astro, token =>
+  getAdminPreviewPost(slug, token)
+);
+if (authRes.status === "not_found") {
   return new Response("Not Found", { status: 404 });
 }
+if (authRes.status !== "ok") {
+  return Astro.redirect(loginUrl, 302);
+}
+const post = authRes.data;
 
 const html = await renderMarkdown(post.markdown);
 const tocHeadings = extractHeadings(post.markdown);

@@ -23,9 +23,9 @@ const API_BASE =
 async function fetchJSON<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init);
   if (!res.ok) {
-    const err = new Error(`blog API ${path}: HTTP ${res.status}`);
-    (err as any).status = res.status;
-    throw err;
+    throw Object.assign(new Error(`blog API ${path}: HTTP ${res.status}`), {
+      status: res.status,
+    });
   }
   return res.json() as Promise<T>;
 }
@@ -63,6 +63,19 @@ export function listMyPrivatePosts(token: string): Promise<PostSummary[]> {
 /** 取本人私有已发布文档（含正文）。 */
 export function getMyPrivatePost(slug: string, token: string): Promise<Post> {
   return fetchJSON<Post>(`/me/posts/${encodeURIComponent(slug)}`, {
+    headers: authHeader(token),
+  });
+}
+
+/** 刷新过期的 blog JWT（7 天刷新窗口内有效），返回新 token。 */
+export function refreshAuthToken(token: string): Promise<{
+  token: string;
+  expiresAt: number;
+  userId: string;
+  username: string;
+}> {
+  return fetchJSON("/auth/refresh", {
+    method: "POST",
     headers: authHeader(token),
   });
 }
