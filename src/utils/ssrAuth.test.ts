@@ -53,7 +53,7 @@ describe("withSsrAuth", () => {
     expect(deleted).toEqual(["fluxblog_token", "fluxblog_session"]);
   });
 
-  it("refreshes expired token on 401, sets new cookies, and retries", async () => {
+  it("在 401 后续期，将两个 Cookie 保留 30 天并重试", async () => {
     const { astro, setCalls } = makeAstro("expired-jwt");
     vi.mocked(refreshAuthToken).mockResolvedValueOnce({
       token: "fresh-jwt",
@@ -73,12 +73,13 @@ describe("withSsrAuth", () => {
     expect(fn).toHaveBeenCalledTimes(2);
     expect(fn).toHaveBeenLastCalledWith("fresh-jwt");
     expect(setCalls.map(c => c.name)).toEqual(["fluxblog_token", "fluxblog_session"]);
+    expect(setCalls.map(c => c.opts.maxAge)).toEqual([2_592_000, 2_592_000]);
     expect(setCalls[0]!.opts.httpOnly).toBe(true);
     expect(setCalls[0]!.opts.secure).toBe(true);
     expect(setCalls[1]!.opts.httpOnly).toBe(false);
   });
 
-  it("clears both cookies when refresh fails (>7d or revoked)", async () => {
+  it("超过续期窗口或令牌被吊销时清除两个 Cookie", async () => {
     const { astro, deleted } = makeAstro("dead-jwt");
     vi.mocked(refreshAuthToken).mockRejectedValueOnce(
       Object.assign(new Error("401"), { status: 401 })

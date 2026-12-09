@@ -67,7 +67,7 @@ export function getMyPrivatePost(slug: string, token: string): Promise<Post> {
   });
 }
 
-/** 刷新过期的 blog JWT（7 天刷新窗口内有效），返回新 token。 */
+/** 在后端允许的续期窗口内刷新 blog JWT，返回新 token。 */
 export function refreshAuthToken(token: string): Promise<{
   token: string;
   expiresAt: number;

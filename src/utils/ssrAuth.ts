@@ -3,7 +3,8 @@ import { refreshAuthToken } from "./blogApi";
 
 const TOKEN_COOKIE = "fluxblog_token";
 const SESSION_COOKIE = "fluxblog_session";
-const COOKIE_MAX_AGE = 7 * 24 * 60 * 60;
+// 与 AppPilot 的 RefreshGraceTTL 一致，单位为秒。
+const COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 
 export type SsrAuthResult<T> =
   | { status: "ok"; data: T }

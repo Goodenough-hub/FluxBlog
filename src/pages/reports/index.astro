@@ -7,7 +7,7 @@ import type { Post } from "@/utils/blogTypes";
 
 // 日报与周报独立双栏工作台（SSR）。
 // 仅 admin 可见：
-// - token 过期在 7 天内 → withSsrAuth 自动 refresh 续期
+// - token 已过期且仍在续期窗口内 → withSsrAuth 自动续期
 // - 无 token / refresh 失败 → 清理残留 cookie 并 302 跳登录页
 // - 普通 blog 用户 403 → 返回 HTTP 403（不跳登录页，避免死循环）
 export const prerender = false;
