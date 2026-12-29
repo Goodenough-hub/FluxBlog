@@ -156,15 +156,24 @@ fluxblog login [--server URL] [--with-token]   # 交互式隐藏输入 token；-
 fluxblog whoami                                 # 账号、设备名、token 编号
 fluxblog logout                                 # 调 /cli/logout 吊销本机 token，删除本地配置
 
-fluxblog list [--status draft|published] [--json]
-fluxblog new <slug> [--title T] [--edit]        # 生成 ./<slug>.md 模板，--edit 打开 $EDITOR
+fluxblog list [--status draft|published] [--project 项目] [--json]
+fluxblog new <slug> [--title T] [--project 项目] [--edit]  # 生成 ./<slug>.md 模板，--edit 打开 $EDITOR
 fluxblog pull <slug> [-o file.md] [--force]     # 远端 → 本地 md；目标已存在需 --force
 fluxblog push <file.md> [--force] [--dry-run]
 fluxblog edit <slug>                            # pull 到临时文件 → $EDITOR → 有改动则 push
 fluxblog upload <image...>                      # 只上传图片，打印 URL 与 Markdown 片段
 fluxblog publish <slug|file.md> [--private] [--at <时间>] [--schedule <时间>]
 fluxblog unpublish <slug|file.md>
+
+fluxblog project list [--json]                  # GET /admin-preview/projects
+fluxblog project create <name> [--intro T]      # POST /projects
+fluxblog project rename <id|name> <新名称> [--intro T]  # PATCH /projects/:id
+fluxblog project delete <id|name>               # DELETE /projects/:id
+fluxblog project set <slug|file.md> <项目>      # PUT /drafts/:id/project；文件同时写 frontmatter
+fluxblog project unset <slug|file.md>           # PUT /drafts/:id/project（projectId: null）
 ```
+
+- 项目按名称解析（纯数字时兜底按 id），不存在时报错并提示 `fluxblog project create`。
 
 - `login`：`GET /cli/whoami` 校验通过才写配置；`server` 默认 `https://fangming.sh.cn`。
 - 时间参数接受 `YYYY-MM-DD`、`YYYY-MM-DD HH:mm`（本地时区）与 RFC3339。
@@ -179,6 +188,7 @@ title: 文章标题
 slug: my-post     # 与后端 ValidSlug 同规则：小写字母、数字、中文、单个连字符
 description: 摘要
 tags: [go, k8s]
+project: 技术               # 项目名；push 时解析为 projectId，日报/周报禁止
 cover: ./images/cover.png   # 可为本地路径，push 时上传替换
 visibility: public          # public | private，publish 时生效
 ---
@@ -186,7 +196,7 @@ visibility: public          # public | private，publish 时生效
 
 ### 4.5 push 流程
 
-1. 解析 frontmatter，校验 `title`、`slug` 必填与 slug 格式。
+1. 解析 frontmatter，校验 `title`、`slug` 必填与 slug 格式；有 `project` 时按名称解析为 `projectId`（不存在报错，不写草稿、不上传图片；`--dry-run` 不解析、不发请求）。
 2. 图片处理：
    - 用 remark 解析正文，收集 `image` 节点 URL 与 `html` 节点中 `<img src="...">`；代码块、行内代码天然不在这两类节点里，不会被处理。
    - 跳过 `http://`、`https://`、`data:`、`/` 开头的地址；其余按 md 所在目录解析为本地文件，不存在则报错并给出行号。
@@ -243,6 +253,6 @@ FluxBlog（`npm test`，`it` 描述中文）：
 
 - 账号密码登录、token 有效期、设备绑定/签名。
 - 系统 keyring 存储 token。
-- 删除文章、标签/项目管理、历史版本查看与回滚、多站点 profile。
+- 删除文章、标签管理、历史版本查看与回滚、多站点 profile。
 - 私有文章图片的访问控制（按引用关系鉴权）。
 - push 前检查外链图片可访问性。

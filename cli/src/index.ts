@@ -6,6 +6,14 @@ import { loginCommand, logoutCommand, whoamiCommand } from "./commands/auth.js";
 import { editCommand } from "./commands/edit.js";
 import { listCommand } from "./commands/list.js";
 import { newCommand } from "./commands/new.js";
+import {
+  projectCreateCommand,
+  projectDeleteCommand,
+  projectListCommand,
+  projectRenameCommand,
+  projectSetCommand,
+  projectUnsetCommand,
+} from "./commands/project.js";
 import { publishCommand, unpublishCommand } from "./commands/publish.js";
 import { pullCommand } from "./commands/pull.js";
 import { pushFile } from "./commands/push.js";
@@ -27,14 +35,22 @@ const HELP = `fluxblog — FluxBlog 命令行工具
   fluxblog whoami                                 账号、设备名、token 编号
   fluxblog logout                                 吊销本机 token，删除本地配置
 
-  fluxblog list [--status draft|published] [--kind post|daily|weekly|report] [--json]
-  fluxblog new <slug> [--title T] [--edit]        生成 ./<slug>.md 模板，--edit 打开 $EDITOR
+  fluxblog list [--status draft|published] [--kind post|daily|weekly|report] [--project 名称] [--json]
+  fluxblog new <slug> [--title T] [--project 名称] [--edit]
+                                                  生成 ./<slug>.md 模板，--edit 打开 $EDITOR
   fluxblog pull <slug> [-o file.md] [--force]     远端 → 本地 md；目标已存在需 --force
   fluxblog push <file.md> [--force] [--dry-run]   本地 md → 远端草稿（本地图片自动上传）
   fluxblog edit <slug>                            拉到临时文件 → $EDITOR → 有改动则 push
   fluxblog upload <image...>                      只上传图片，打印 URL 与 Markdown 片段
   fluxblog publish <slug|file.md> [--private] [--at <时间>] [--schedule <时间>]
   fluxblog unpublish <slug|file.md>
+
+  fluxblog project list [--json]                  列出项目
+  fluxblog project create <name> [--intro T]      创建项目
+  fluxblog project rename <id|name> <新名称> [--intro T]
+  fluxblog project delete <id|name>               删除项目（文章变未归类）
+  fluxblog project set <slug|file.md> <项目>      设置文章项目（同步 frontmatter 的 project）
+  fluxblog project unset <slug|file.md>           清空文章项目
 
   fluxblog report daily [YYYY-MM-DD] [-o file.md] [--title T] [--edit] [--force]
   fluxblog report weekly [YYYY-Www|YYYY-MM-DD] [--from-dailies] [-o file.md] [--edit] [--force]
@@ -109,6 +125,7 @@ async function main(argv: string[]): Promise<void> {
         options: {
           status: { type: "string" },
           kind: { type: "string" },
+          project: { type: "string" },
           json: { type: "boolean" },
         },
       });
@@ -119,9 +136,17 @@ async function main(argv: string[]): Promise<void> {
       const { values, positionals } = parseArgs({
         args,
         allowPositionals: true,
-        options: { title: { type: "string" }, edit: { type: "boolean" } },
+        options: {
+          title: { type: "string" },
+          project: { type: "string" },
+          edit: { type: "boolean" },
+        },
       });
-      const [slug] = positional(positionals, 1, "fluxblog new <slug> [--title T] [--edit]");
+      const [slug] = positional(
+        positionals,
+        1,
+        "fluxblog new <slug> [--title T] [--project 名称] [--edit]"
+      );
       await newCommand(slug!, values, printOut);
       return;
     }
@@ -193,6 +218,89 @@ async function main(argv: string[]): Promise<void> {
       const [target] = positional(positionals, 1, "fluxblog unpublish <slug|file.md>");
       await unpublishCommand(await apiContext(), target!);
       return;
+    }
+    case "project": {
+      const [sub, ...subArgs] = args;
+      switch (sub) {
+        case "list": {
+          const { values } = parseArgs({
+            args: subArgs,
+            options: { json: { type: "boolean" } },
+          });
+          await projectListCommand(await apiContext(), values);
+          return;
+        }
+        case "create": {
+          const { values, positionals } = parseArgs({
+            args: subArgs,
+            allowPositionals: true,
+            options: { intro: { type: "string" } },
+          });
+          const [name] = positional(
+            positionals,
+            1,
+            "fluxblog project create <name> [--intro T]"
+          );
+          await projectCreateCommand(await apiContext(), name!, values);
+          return;
+        }
+        case "rename": {
+          const { values, positionals } = parseArgs({
+            args: subArgs,
+            allowPositionals: true,
+            options: { intro: { type: "string" } },
+          });
+          const [ref, newName] = positional(
+            positionals,
+            2,
+            "fluxblog project rename <id|name> <新名称> [--intro T]"
+          );
+          await projectRenameCommand(await apiContext(), ref!, newName!, values);
+          return;
+        }
+        case "delete": {
+          const { positionals } = parseArgs({
+            args: subArgs,
+            allowPositionals: true,
+            options: {},
+          });
+          const [ref] = positional(positionals, 1, "fluxblog project delete <id|name>");
+          await projectDeleteCommand(await apiContext(), ref!);
+          return;
+        }
+        case "set": {
+          const { positionals } = parseArgs({
+            args: subArgs,
+            allowPositionals: true,
+            options: {},
+          });
+          const [target, ref] = positional(
+            positionals,
+            2,
+            "fluxblog project set <slug|file.md> <项目>"
+          );
+          await projectSetCommand(await apiContext(), target!, ref!);
+          return;
+        }
+        case "unset": {
+          const { positionals } = parseArgs({
+            args: subArgs,
+            allowPositionals: true,
+            options: {},
+          });
+          const [target] = positional(
+            positionals,
+            1,
+            "fluxblog project unset <slug|file.md>"
+          );
+          await projectUnsetCommand(await apiContext(), target!);
+          return;
+        }
+        default:
+          throw new CliError(
+            "用法：fluxblog project <list|create|rename|delete|set|unset> ...\n\n" + HELP
+          );
+      }
     }
     case "report": {
       const [sub, ...subArgs] = args;

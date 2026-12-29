@@ -148,6 +148,8 @@ describe("pushFile", () => {
 
     const patch = calls.find(c => c.method === "PATCH")!;
     expect(patch.body).toMatchObject({ baseVersion: 7, title: "T", slug: "my-post" });
+    // 未写 project 时不下发 projectId，保留 Studio 中的项目归属
+    expect(patch.body).not.toHaveProperty("projectId");
     const after = await readFile(file, "utf8");
     expect(after).toBe(`---\nid: 42\nversion: 8\ntitle: T\nslug: my-post\n---\n${BODY}`);
   });
@@ -252,5 +254,63 @@ describe("pushFile", () => {
       "第 7 行：图片不存在 ./img/a.png\n第 9 行：图片不存在 ./img/a.png"
     );
     expect(calls).toEqual([]);
+  });
+
+  it("frontmatter 的 project 按名称解析为 projectId 后随草稿提交", async () => {
+    const file = await writePost("title: T\nslug: my-post\nproject: 技术\n");
+    const { calls, fn } = mockFetch(call => {
+      if (call.method === "GET" && call.path === "/admin-preview/projects") {
+        return {
+          status: 200,
+          json: [
+            { id: 7, name: "技术", postCount: 2 },
+            { id: 8, name: "生活", postCount: 0 },
+          ],
+        };
+      }
+      if (call.path === "/assets") return { status: 200, json: { url: "/m/x" } };
+      return { ...draftReply(call.body, 42, 1), status: 201 };
+    });
+
+    await pushFile(ctx(fn), file);
+
+    expect(calls.map(c => `${c.method} ${c.path}`)).toEqual([
+      "GET /admin-preview/projects",
+      "POST /assets",
+      "POST /drafts",
+    ]);
+    expect(calls[2]!.body).toMatchObject({ projectId: 7 });
+    // 本地 frontmatter 保留 project 名称
+    expect(await readFile(file, "utf8")).toContain("project: 技术\n");
+  });
+
+  it("project 不存在时报错，不写草稿也不上传图片", async () => {
+    const file = await writePost("title: T\nslug: my-post\nproject: 不存在\n");
+    const before = await readFile(file, "utf8");
+    const { calls, fn } = mockFetch(call => {
+      if (call.method === "GET" && call.path === "/admin-preview/projects") {
+        return { status: 200, json: [{ id: 7, name: "技术", postCount: 2 }] };
+      }
+      return { status: 500 };
+    });
+
+    await expect(pushFile(ctx(fn), file)).rejects.toThrow(
+      /项目不存在：不存在.*fluxblog project create 不存在/
+    );
+    expect(calls.map(c => `${c.method} ${c.path}`)).toEqual([
+      "GET /admin-preview/projects",
+    ]);
+    expect(prepareCalls).toEqual([]);
+    expect(await readFile(file, "utf8")).toBe(before);
+  });
+
+  it("--dry-run 带 project 时也不发任何请求", async () => {
+    const file = await writePost("id: 42\nversion: 7\ntitle: T\nslug: my-post\nproject: 技术\n");
+    const { calls, fn } = mockFetch(() => ({ status: 500 }));
+
+    await pushFile(ctx(fn), file, { dryRun: true });
+
+    expect(calls).toEqual([]);
+    expect(logs.some(l => l.includes("项目：技术"))).toBe(true);
   });
 });

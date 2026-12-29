@@ -7,6 +7,7 @@ import { assertValidSlug, newPostTemplate } from "../frontmatter.js";
 export interface NewOptions {
   title?: string;
   edit?: boolean;
+  project?: string;
 }
 
 // new：在当前目录生成 <slug>.md 模板，--edit 打开 $EDITOR。
@@ -17,9 +18,13 @@ export async function newCommand(
   editor: (file: string) => void = openEditor
 ): Promise<string> {
   assertValidSlug(slug);
+  const project = opts.project?.trim();
+  if (opts.project !== undefined && !project) {
+    throw new CliError("项目名称不能为空");
+  }
   const target = `${slug}.md`;
   if (existsSync(target)) throw new CliError(`${target} 已存在`);
-  await writeFile(target, newPostTemplate(slug, opts.title ?? slug), "utf8");
+  await writeFile(target, newPostTemplate(slug, opts.title ?? slug, project), "utf8");
   log(`已创建：${target}，写完后运行 fluxblog push ${target}`);
   if (opts.edit) editor(target);
   return target;

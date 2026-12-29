@@ -19,6 +19,7 @@ import {
   resolveImagePath,
   resolveLocalImages,
 } from "../images.js";
+import { resolveProject } from "../projects.js";
 
 export interface PushOptions {
   force?: boolean;
@@ -47,6 +48,16 @@ export async function pushFile(
   const file = parseMarkdownFile(source);
   const meta = readMeta(file);
   const baseDir = dirname(filePath);
+
+  // 0. 项目按名称解析为 id（dry-run 不发请求，也不提前校验存在性）
+  let projectId: number | undefined;
+  if (meta.project) {
+    if (opts.dryRun) {
+      log(`项目：${meta.project}（push 时解析为 projectId）`);
+    } else {
+      projectId = (await resolveProject(api, meta.project)).id;
+    }
+  }
 
   // 1. 定位本地图片（正文 + cover），缺失文件带行号报错
   const images = resolveLocalImages(findImageRefs(file.body), baseDir, file.bodyLine);
@@ -94,6 +105,7 @@ export async function pushFile(
     ...(meta.kind ? { kind: meta.kind } : {}),
     ...(meta.reportDate ? { reportDate: meta.reportDate } : {}),
     ...(meta.kind && meta.kind !== "post" ? { visibility: "private" as const } : {}),
+    ...(projectId !== undefined ? { projectId } : {}),
   };
 
   if (opts.dryRun) {

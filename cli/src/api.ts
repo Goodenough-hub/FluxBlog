@@ -20,6 +20,8 @@ export interface Draft {
   publishedVersion?: number | null;
   publishedAt?: string | null;
   scheduledPublishAt?: string | null;
+  projectId?: number | null;
+  projectName?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -36,6 +38,24 @@ export interface DraftInput {
   kind?: DraftKind;
   reportDate?: string;
   visibility?: "public" | "private";
+  projectId?: number;
+}
+
+export interface Project {
+  id: number;
+  name: string;
+  intro?: string;
+  postCount?: number;
+}
+
+export interface CreateProjectInput {
+  name: string;
+  intro?: string;
+}
+
+export interface UpdateProjectInput {
+  name?: string;
+  intro?: string;
 }
 
 export interface ReportWeekResponse {
@@ -209,6 +229,27 @@ export class Api {
     const form = new FormData();
     form.append("file", new Blob([data], { type: mime }), filename);
     return this.request("POST", "/assets", { form });
+  }
+
+  async listProjects(): Promise<Project[]> {
+    // 公开的 /projects 只返回有公开已发布文章的 project，CLI 需要完整列表。
+    return (await this.request<Project[] | null>("GET", "/admin-preview/projects")) ?? [];
+  }
+
+  createProject(input: CreateProjectInput): Promise<Project> {
+    return this.request("POST", "/projects", { json: input });
+  }
+
+  updateProject(id: ID, input: UpdateProjectInput): Promise<Project> {
+    return this.request("PATCH", `/projects/${id}`, { json: input });
+  }
+
+  deleteProject(id: ID): Promise<void> {
+    return this.request("DELETE", `/projects/${id}`);
+  }
+
+  setDraftProject(id: ID, projectId: number | null): Promise<void> {
+    return this.request("PUT", `/drafts/${id}/project`, { json: { projectId } });
   }
 }
 

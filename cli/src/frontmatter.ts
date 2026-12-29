@@ -1,6 +1,7 @@
 import {
   Document,
   isMap,
+  isNode,
   isScalar,
   isSeq,
   parseDocument,
@@ -117,7 +118,12 @@ function setScalar(
   value: number | string,
   afterKey?: string
 ): void {
-  const text = typeof value === "number" ? String(value) : JSON.stringify(value);
+  const text =
+    typeof value === "number"
+      ? String(value)
+      : /^[\p{L}\p{N}_][\p{L}\p{N} _.-]*$/u.test(value)
+        ? value
+        : JSON.stringify(value);
   const map = rootMap(file.doc);
   const src = file.yamlText;
   const node = map.items[keyIndex(map, key)]?.value;
@@ -132,8 +138,12 @@ function setScalar(
     next = src.slice(0, start) + lead + text + src.slice(end);
   } else {
     let at = 0;
-    const anchor = afterKey ? map.items[keyIndex(map, afterKey)]?.value : undefined;
-    if (isScalar(anchor) && anchor.range) {
+    // 用值的区间（块级列表覆盖到末项）而非键的区间，避免插进多行列表中间
+    const anchorPair = afterKey
+      ? map.items[keyIndex(map, afterKey)]
+      : undefined;
+    const anchor = anchorPair?.value ?? anchorPair?.key;
+    if (isNode(anchor) && anchor.range) {
       const eol = src.indexOf("\n", anchor.range[1]);
       at = eol < 0 ? src.length : eol + 1;
     }
@@ -153,6 +163,43 @@ export function writeBackIds(
   if (values.version !== undefined) setScalar(file, "version", values.version, "id");
 }
 
+// 设置/移除 frontmatter 的 project 字段（项目名）。
+export function writeProject(file: MarkdownFile, project: string | undefined): void {
+  if (project === undefined) {
+    deleteScalar(file, "project");
+    return;
+  }
+  setScalar(file, "project", project, "tags");
+}
+
+function deleteScalar(file: MarkdownFile, key: string): void {
+  const map = rootMap(file.doc);
+  const idx = keyIndex(map, key);
+  if (idx < 0) return;
+  const pair = map.items[idx]!;
+  const keyNode = pair.key;
+  const node = pair.value;
+  if (!isScalar(keyNode) || !keyNode.range) {
+    throw new CliError(`frontmatter ${key} 必须是单个值（由 CLI 维护，请勿手改）`);
+  }
+  if (node !== null && (!isScalar(node) || !node.range)) {
+    throw new CliError(`frontmatter ${key} 必须是单个值（由 CLI 维护，请勿手改）`);
+  }
+  const src = file.yamlText;
+  const start = keyNode.range[0];
+  const end = node && isScalar(node) && node.range ? node.range[1] : start;
+  const lineStart = src.lastIndexOf("\n", start - 1) + 1;
+  const nl = src.indexOf("\n", end);
+  const lineEnd = nl < 0 ? src.length : nl + 1;
+  // 只删除独立成行的键（顶层字段）；同一行还有别的内容时不猜，要求手改。
+  if (src.slice(lineStart, start).trim() !== "") {
+    throw new CliError(`frontmatter ${key} 必须独占一行`);
+  }
+  const next = src.slice(0, lineStart) + src.slice(lineEnd);
+  file.yamlText = next;
+  file.doc = parseYaml(next);
+}
+
 export interface PostMeta {
   id?: ID;
   version?: number;
@@ -160,6 +207,7 @@ export interface PostMeta {
   slug: string;
   description: string;
   tags: string[];
+  project?: string;
   cover?: string;
   visibility?: "public" | "private";
   kind?: DraftKind;
@@ -226,6 +274,8 @@ export function readMeta(file: MarkdownFile): PostMeta {
     }
     meta.version = version;
   }
+  const project = optString(data, "project").trim();
+  if (project) meta.project = project;
   const cover = optString(data, "cover").trim();
   if (cover) meta.cover = cover;
   const visibility = optString(data, "visibility").trim();
@@ -256,6 +306,9 @@ export function readMeta(file: MarkdownFile): PostMeta {
     if (meta.visibility === "public") {
       throw new CliError("日报与周报仅管理员可见，visibility 不能为 public");
     }
+    if (meta.project) {
+      throw new CliError("日报与周报不能归属项目");
+    }
   }
   return meta;
 }
@@ -284,6 +337,8 @@ export function draftToMarkdown(draft: Draft): string {
   if (draft.kind && draft.kind !== "post") {
     data.kind = draft.kind;
     if (draft.reportDate) data.reportDate = draft.reportDate;
+  } else if (draft.projectName) {
+    data.project = draft.projectName;
   }
   if (draft.cover) data.cover = draft.cover;
   data.visibility =
@@ -294,11 +349,16 @@ export function draftToMarkdown(draft: Draft): string {
 }
 
 // new 命令的模板。
-export function newPostTemplate(slug: string, title: string): string {
-  return buildFile(
-    { title, slug, description: "", tags: [], visibility: "public" },
-    "\n"
-  );
+export function newPostTemplate(slug: string, title: string, project?: string): string {
+  const data: Record<string, unknown> = {
+    title,
+    slug,
+    description: "",
+    tags: [],
+  };
+  if (project) data.project = project;
+  data.visibility = "public";
+  return buildFile(data, "\n");
 }
 
 export function newReportTemplate(opts: {
