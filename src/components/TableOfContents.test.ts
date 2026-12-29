@@ -3,26 +3,32 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // TOC 组件契约测试：锁两件事——
-// 1) 视觉设计关键元素（引导线/节点圆点/激活胶囊），防重构时被误删
-// 2) 滚动跟随脚本依赖的 class 钩子（.toc-link/.active/data-toc-id）
+// 1) FluxNote 式左侧大纲的视觉关键元素（纯文字列表/自动换行/层级缩进/强调色激活态）
+// 2) 滚动跟随脚本依赖的 class 钩子（.toc-link/.active/data-toc-id/.toc）
 const src = readFileSync(
   fileURLToPath(new URL("./TableOfContents.astro", import.meta.url)),
   "utf8"
 );
 
-describe("TableOfContents 大纲风格设计契约", () => {
-  it("有引导线、节点圆点与激活胶囊样式", () => {
-    expect(src).toContain(".toc-list::before"); // 贯穿引导线
-    expect(src).toContain(".toc-link::before"); // 节点圆点
-    expect(src).toContain(".toc-link.active"); // 激活项
-    expect(src).toContain("border-radius: 8px"); // 胶囊圆角
-    expect(src).toContain("color-mix"); // 强调色半透明背景
+describe("TableOfContents 左侧大纲风格设计契约", () => {
+  it("使用纯文字列表，不再画引导线、圆点或胶囊底色", () => {
+    expect(src).not.toContain(".toc-list::before");
+    expect(src).not.toContain(".toc-link::before");
+    expect(src).toContain("white-space: normal");
+    expect(src).toContain("overflow-wrap: anywhere");
+    expect(src).toContain(".toc-link.active");
+    expect(src).toContain("var(--color-accent)");
+  });
+
+  it("按层级缩进 h3", () => {
+    expect(src).toContain('.toc-item[data-depth="3"] .toc-link');
+    expect(src).toContain("padding-inline-start: 1.375rem");
   });
 
   it("滚动跟随脚本依赖的钩子保持不变", () => {
     expect(src).toContain("toc-link");
     expect(src).toContain("data-toc-id");
-    expect(src).toContain('closest("nav")');
+    expect(src).toContain('closest(".toc")');
     expect(src).toContain("IntersectionObserver");
   });
 
