@@ -2,34 +2,40 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// TOC 组件契约测试：锁两件事——
-// 1) FluxNote 式左侧大纲的视觉关键元素（纯文字列表/自动换行/层级缩进/强调色激活态）
-// 2) 滚动跟随脚本依赖的 class 钩子（.toc-link/.active/data-toc-id/.toc）
+// TOC 组件契约测试：
+// 1) 飞书文档式大纲关键结构与视觉特征（章节分组折叠/单行省略+tooltip/中性导轨+滑动强调色指示条）
+// 2) 不在暗色模式误用亮橙色 --color-border 作导轨线
+// 3) 兼容 Astro View Transitions 的脚本钩子与预览页 data-toc-link 白名单
 const src = readFileSync(
   fileURLToPath(new URL("./TableOfContents.astro", import.meta.url)),
   "utf8"
 );
 
-describe("TableOfContents 左侧大纲风格设计契约", () => {
-  it("使用纯文字列表，不再画引导线、圆点或胶囊底色", () => {
-    expect(src).not.toContain(".toc-list::before");
-    expect(src).not.toContain(".toc-link::before");
-    expect(src).toContain("white-space: normal");
-    expect(src).toContain("overflow-wrap: anywhere");
-    expect(src).toContain(".toc-link.active");
+describe("TableOfContents 飞书文档 × FluxBlog 大纲设计契约", () => {
+  it("具备章节分组、可折叠小节与全部收起/展开能力", () => {
+    expect(src).toContain("data-toc-group");
+    expect(src).toContain("data-toc-group-toggle");
+    expect(src).toContain("data-toc-toggle-all");
+    expect(src).toContain("toc-children-wrap");
+  });
+
+  it("采用单行省略 + title 全文提示，搭配中性导轨与滑动激活条", () => {
+    expect(src).toContain("white-space: nowrap");
+    expect(src).toContain("text-overflow: ellipsis");
+    expect(src).toContain("title={h.text}");
+    expect(src).toContain("title={section.parent.text}");
+    expect(src).toContain("title={child.text}");
+    expect(src).toContain("data-toc-indicator");
     expect(src).toContain("var(--color-accent)");
+    expect(src).not.toContain("var(--color-border)");
   });
 
-  it("按层级缩进 h3", () => {
-    expect(src).toContain('.toc-item[data-depth="3"] .toc-link');
-    expect(src).toContain("padding-inline-start: 1.375rem");
-  });
-
-  it("滚动跟随脚本依赖的钩子保持不变", () => {
-    expect(src).toContain("toc-link");
+  it("脚本支持 Astro ClientRouter 重跑与清理，保留预览 iframe 钩子", () => {
+    expect(src).toContain("data-toc-link");
     expect(src).toContain("data-toc-id");
-    expect(src).toContain('closest(".toc")');
-    expect(src).toContain("IntersectionObserver");
+    expect(src).toContain("data-astro-rerun");
+    expect(src).toContain("astro:before-swap");
+    expect(src).toContain("__tocCleanup");
   });
 
   it("宽屏以下隐藏、目录与正文并排 sticky", () => {

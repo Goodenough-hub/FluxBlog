@@ -1,74 +1,350 @@
 ---
-// 文章目录（参考 FluxNote 左侧大纲：纯文字列表、按层级缩进、自动换行、强调色标出当前位置）
-// - 服务端渲染 TOC 列表（从 markdown 提取 headings 作为 props）
-// - sticky 定位，与正文并排（.app-layout flex 布局）
-// - 视觉：无引导线/圆点/胶囊，弱化的文字列表；当前标题用强调色 + 字重标识
-// - CSS transition 平滑切换激活态、宽屏（≥1280px）以下隐藏
+// 文章左侧目录（参考飞书文档大纲交互 + FluxBlog 克制配色）
+// - 服务端将 h2/h3 按章节分组，无子节点时自动隐藏折叠按钮列
+// - 视觉：干净 UI 无衬线排版、单行省略（title 显示全文）、中性细导轨 + 滑动强调色指示条
+// - 交互：支持单节折叠/全部折叠、精准滚动高亮、点击平滑跳转且不改写 URL hash（兼容预览 iframe）
+// - 兼容 Astro ClientRouter：脚本带 data-astro-rerun 并在 astro:before-swap 清理监听
 import type { TocHeading } from "@/utils/extractHeadings";
+
 export interface Props {
   headings: TocHeading[];
 }
+
+interface TocSection {
+  parent: TocHeading | null;
+  children: TocHeading[];
+}
+
 const { headings } = Astro.props;
 if (headings.length === 0) return;
+
+// 将扁平 headings 归类为 h2 章节（h2 前出现的孤立 h3 放进 parent=null 的分组）
+const sections: TocSection[] = [];
+for (const h of headings) {
+  if (h.depth === 2) {
+    sections.push({ parent: h, children: [] });
+  } else {
+    const last = sections[sections.length - 1];
+    if (last && last.parent) {
+      last.children.push(h);
+    } else if (last && !last.parent) {
+      last.children.push(h);
+    } else {
+      sections.push({ parent: null, children: [h] });
+    }
+  }
+}
+
+const hasCollapsible = sections.some(
+  (s) => s.parent !== null && s.children.length > 0
+);
 ---
 
 <aside
   id="toc-aside"
   class="toc"
   aria-label="目录"
+  data-toc-has-groups={hasCollapsible ? "true" : "false"}
 >
-  <p class="toc-label">目录</p>
-  <nav>
-    <ol class="toc-list">
+  <div class="toc-header">
+    <div class="toc-title">
+      <svg
+        class="toc-title-icon"
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M2.5 3.75H13.5M2.5 8H10.5M2.5 12.25H12"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+        ></path>
+      </svg>
+      <span>目录</span>
+    </div>
+    {
+      hasCollapsible && (
+        <button
+          type="button"
+          class="toc-collapse-all"
+          data-toc-toggle-all
+          aria-label="收起全部小节"
+          title="收起全部小节"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M5 6.25L8 3.25L11 6.25M5 9.75L8 12.75L11 9.75"
+              stroke="currentColor"
+              stroke-width="1.4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            ></path>
+          </svg>
+        </button>
+      )
+    }
+  </div>
+
+  <nav class="toc-nav" aria-label="文章章节导航">
+    <div class="toc-inner">
+      <div class="toc-track" aria-hidden="true">
+        <span class="toc-indicator" data-toc-indicator></span>
+      </div>
+      <ol class="toc-list">
       {
-        headings.map((h) => (
-          <li class="toc-item" data-depth={h.depth}>
-            <a
-              href={`#${h.id}`}
-              class="toc-link"
-              data-toc-link
-              data-toc-id={h.id}
+        sections.map((section) => {
+          if (!section.parent) {
+            return section.children.map((h) => (
+              <li class="toc-item" data-depth="3">
+                <div class="toc-row">
+                  <a
+                    href={`#${h.id}`}
+                    class="toc-link"
+                    data-toc-link
+                    data-toc-id={h.id}
+                    title={h.text}
+                  >
+                    {h.text}
+                  </a>
+                </div>
+              </li>
+            ));
+          }
+
+          const hasChildren = section.children.length > 0;
+          return (
+            <li
+              class="toc-item toc-group"
+              data-depth="2"
+              data-toc-group={hasChildren ? "" : undefined}
+              data-collapsed={hasChildren ? "false" : undefined}
             >
-              {h.text}
-            </a>
-          </li>
-        ))
+              <div class="toc-row">
+                {hasChildren ? (
+                  <button
+                    type="button"
+                    class="toc-chevron-btn"
+                    data-toc-group-toggle
+                    aria-expanded="true"
+                    aria-label={`切换「${section.parent.text}」小节`}
+                  >
+                    <svg
+                      class="toc-chevron"
+                      width="12"
+                      height="12"
+                      viewBox="0 0 12 12"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M4.25 2.75L7.5 6L4.25 9.25"
+                        stroke="currentColor"
+                        stroke-width="1.4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      ></path>
+                    </svg>
+                  </button>
+                ) : (
+                  hasCollapsible && (
+                    <span class="toc-chevron-spacer" aria-hidden="true"></span>
+                  )
+                )}
+                <a
+                  href={`#${section.parent.id}`}
+                  class="toc-link"
+                  data-toc-link
+                  data-toc-id={section.parent.id}
+                  title={section.parent.text}
+                >
+                  {section.parent.text}
+                </a>
+              </div>
+              {hasChildren && (
+                <div class="toc-children-wrap">
+                  <ol class="toc-sublist">
+                    {section.children.map((child) => (
+                      <li class="toc-item" data-depth="3">
+                        <div class="toc-row">
+                          <a
+                            href={`#${child.id}`}
+                            class="toc-link"
+                            data-toc-link
+                            data-toc-id={child.id}
+                            data-toc-parent-id={section.parent!.id}
+                            title={child.text}
+                          >
+                            {child.text}
+                          </a>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+            </li>
+          );
+        })
       }
-    </ol>
+      </ol>
+    </div>
   </nav>
 </aside>
 
 <style>
   .toc {
+    --toc-line: color-mix(in srgb, var(--color-foreground) 9%, transparent);
+    --toc-text: color-mix(in srgb, var(--color-foreground) 78%, transparent);
+    --toc-text-sub: color-mix(in srgb, var(--color-foreground) 60%, transparent);
+    --toc-hover-bg: color-mix(in srgb, var(--color-foreground) 5%, transparent);
+    --toc-active-bg: color-mix(in srgb, var(--color-accent) 10%, transparent);
+
     position: sticky;
-    top: 5.5rem;
+    top: 4.5rem;
     align-self: flex-start;
     flex-shrink: 0;
-    width: clamp(10.5rem, 18%, 14.5rem);
-    max-height: calc(100vh - 7rem);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 0.25rem 0.5rem 0.5rem 0;
-    font-size: 0.875rem;
-    line-height: 1.55;
+    width: 16.25rem;
+    max-height: calc(100vh - 5.5rem);
+    display: flex;
+    flex-direction: column;
+    font-family:
+      ui-sans-serif,
+      system-ui,
+      -apple-system,
+      "PingFang SC",
+      "Hiragino Sans GB",
+      "Microsoft YaHei",
+      sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
   }
 
   @media (max-width: 1279.98px) {
-    .toc { display: none; }
+    .toc {
+      display: none;
+    }
   }
 
-  /* 标题：小字，弱化存在感 */
-  .toc-label {
-    margin: 0 0 0.5rem;
-    padding-inline-start: 0.375rem;
-    font-size: 0.6875rem;
+  /* 顶部标题栏：图标 + 目录 + 全部收起/展开 */
+  .toc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0 0.25rem 0.5rem 0.625rem;
+    margin-bottom: 0.375rem;
+    border-bottom: 1px solid var(--toc-line);
+    flex-shrink: 0;
+  }
+
+  .toc-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.78125rem;
     font-weight: 600;
-    letter-spacing: 0.1em;
-    color: var(--color-muted-foreground);
-    opacity: 0.8;
+    letter-spacing: 0.04em;
+    color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
   }
 
-  .toc-list {
+  .toc-title-icon {
+    opacity: 0.68;
+    flex-shrink: 0;
+  }
+
+  .toc-collapse-all {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--toc-text-sub);
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  .toc-collapse-all:hover {
+    color: var(--color-foreground);
+    background: var(--toc-hover-bg);
+  }
+
+  /* 滚动容器 */
+  .toc-nav {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.125rem 0.25rem 0.5rem 0;
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  /* 包裹导轨与列表，确保列表超长滚动时导轨仍贯通全高 */
+  .toc-inner {
+    position: relative;
+    padding-inline-start: 0.625rem;
+  }
+
+  .toc-nav:hover {
+    scrollbar-color: color-mix(in srgb, var(--color-foreground) 18%, transparent)
+      transparent;
+  }
+
+  .toc-nav::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  .toc-nav::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 9999px;
+  }
+
+  .toc-nav:hover::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--color-foreground) 18%, transparent);
+  }
+
+  /* 纵向细导轨 */
+  .toc-track {
+    position: absolute;
+    left: 0;
+    top: 0.25rem;
+    bottom: 0.25rem;
+    width: 2px;
+    border-radius: 9999px;
+    background: var(--toc-line);
+    pointer-events: none;
+  }
+
+  /* 滑动激活条 */
+  .toc-indicator {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 2px;
+    height: 0;
+    border-radius: 9999px;
+    background: var(--color-accent);
+    opacity: 0;
+    transform: translateY(0);
+    transition:
+      transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      height 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.18s ease;
+  }
+
+  .toc-list,
+  .toc-sublist {
     list-style: none;
     margin: 0;
     padding: 0;
@@ -79,116 +355,404 @@ if (headings.length === 0) return;
     padding: 0;
   }
 
-  /* 纯文字行：自动换行，不做省略截断 */
-  .toc-link {
-    display: block;
-    padding: 0.375rem 0.625rem 0.375rem 0.375rem;
-    border-radius: 7px;
-    color: var(--color-muted-foreground);
-    text-decoration: none;
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .toc-row {
+    display: flex;
+    align-items: center;
+    gap: 0.125rem;
+    margin: 1px 0;
+  }
+
+  /* 折叠箭头按钮（仅含 h3 的 h2 显示） */
+  .toc-chevron-btn,
+  .toc-chevron-spacer {
+    flex-shrink: 0;
+    width: 1.125rem;
+    height: 1.5rem;
+  }
+
+  .toc-chevron-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--toc-text-sub);
+    opacity: 0.72;
     transition:
       color 0.15s ease,
-      background 0.15s ease;
+      background-color 0.15s ease,
+      opacity 0.15s ease;
+  }
+
+  .toc-chevron-btn:hover {
+    opacity: 1;
+    color: var(--color-foreground);
+    background: var(--toc-hover-bg);
+  }
+
+  .toc-chevron {
+    transform: rotate(90deg);
+    transition: transform 0.16s ease;
+  }
+
+  .toc-group[data-collapsed="true"] .toc-chevron {
+    transform: rotate(0deg);
+  }
+
+  /* 子级展开/收起动画 */
+  .toc-children-wrap {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition:
+      grid-template-rows 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.16s ease;
+    opacity: 1;
+  }
+
+  .toc-children-wrap > .toc-sublist {
+    overflow: hidden;
+  }
+
+  .toc-group[data-collapsed="true"] .toc-children-wrap {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+
+  .toc-group[data-collapsed="true"] .toc-children-wrap > .toc-sublist {
+    visibility: hidden;
+  }
+
+  /* 目录项链接：单行清晰省略 + 柔和圆角 hover/active */
+  .toc-link {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    padding: 0.3125rem 0.5rem;
+    border-radius: 6px;
+    font-size: 0.8125rem;
+    font-weight: 450;
+    line-height: 1.45;
+    color: var(--toc-text);
+    text-decoration: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease;
   }
 
   .toc-link:hover {
     color: var(--color-foreground);
-    background: color-mix(in srgb, var(--color-muted) 35%, transparent);
+    background: var(--toc-hover-bg);
   }
 
-  /* 层级缩进：h3 更深、字号略小 */
+  /* h3 层级：相对 h2 文案再缩进一档，字号略小、颜色略淡 */
   .toc-item[data-depth="3"] .toc-link {
-    padding-inline-start: 1.375rem;
-    font-size: 0.8125rem;
-    line-height: 1.5;
+    padding-inline-start: 2.375rem;
+    font-size: 0.78125rem;
+    font-weight: 400;
+    color: var(--toc-text-sub);
   }
 
-  /* 激活项：强调色 + 字重，贴合 FluxNote 大纲的克制风格 */
-  .toc-link.active {
+  /* 无折叠列（全是 h2 或全是孤立 h3）时减小 h3 缩进，避免左侧空太大 */
+  .toc[data-toc-has-groups="false"] .toc-item[data-depth="3"] .toc-link {
+    padding-inline-start: 1.125rem;
+  }
+
+  /* 激活态：强调色文字 + 轻薄底色（与左侧滑动指示条呼应） */
+  .toc-link.active,
+  .toc-item[data-depth="3"] .toc-link.active {
     color: var(--color-accent);
-    background: transparent;
-    font-weight: 500;
+    background: var(--toc-active-bg);
+    font-weight: 550;
   }
 
-  /* 滚动条 */
-  .toc::-webkit-scrollbar { width: 4px; }
-  .toc::-webkit-scrollbar-thumb {
-    background: var(--color-muted);
-    border-radius: 2px;
+  .toc-link:focus-visible,
+  .toc-chevron-btn:focus-visible,
+  .toc-collapse-all:focus-visible {
+    outline: 2px dashed var(--color-accent);
+    outline-offset: 1px;
   }
-  .toc {
-    scrollbar-width: thin;
-    scrollbar-color: var(--color-muted) transparent;
+
+  @media (prefers-reduced-motion: reduce) {
+    .toc-indicator,
+    .toc-chevron,
+    .toc-children-wrap,
+    .toc-link,
+    .toc-chevron-btn,
+    .toc-collapse-all {
+      transition: none;
+    }
   }
 </style>
 
-<script is:inline>
+<script is:inline data-astro-rerun>
   (function () {
-    // DOMContentLoaded 后初始化 scroll spy
     function init() {
-      const links = Array.from(
-        document.querySelectorAll(".toc-link[data-toc-id]")
-      );
-      if (links.length === 0) return;
+      if (window.__tocCleanup) {
+        window.__tocCleanup();
+        window.__tocCleanup = null;
+      }
+
+      const aside = document.getElementById("toc-aside");
+      if (!aside) return;
+
+      const nav = aside.querySelector(".toc-nav");
+      const track = aside.querySelector(".toc-track");
+      const indicator = aside.querySelector("[data-toc-indicator]");
+      const links = Array.from(aside.querySelectorAll(".toc-link[data-toc-id]"));
+      if (!nav || links.length === 0) return;
 
       const linkById = new Map();
       for (const a of links) {
         linkById.set(a.dataset.tocId, a);
       }
 
+      // 仅追踪正文中的 h2/h3 标题
       const headings = Array.from(
-        document.querySelectorAll("h2[id], h3[id]")
-      ).filter((h) => linkById.has(h.id));
+        document.querySelectorAll(
+          "#article h2[id], #article h3[id], #main-content h2[id], #main-content h3[id]"
+        )
+      ).filter((h, i, arr) => linkById.has(h.id) && arr.indexOf(h) === i);
 
       if (headings.length === 0) return;
 
-      let currentActive = null;
+      const groups = Array.from(aside.querySelectorAll("[data-toc-group]"));
+      const toggleAllBtn = aside.querySelector("[data-toc-toggle-all]");
 
-      const observer = new IntersectionObserver(
-        (entries) => {
-          let best = null;
-          let bestTop = Infinity;
-          for (const e of entries) {
-            if (e.isIntersecting && e.boundingClientRect.top < bestTop) {
-              best = e.target;
-              bestTop = e.boundingClientRect.top;
-            }
-          }
-          if (!best) {
-            for (const h of headings) {
-              const rect = h.getBoundingClientRect();
-              if (rect.top > 80) break;
-              best = h;
-            }
-          }
-          if (!best) return;
-          const link = linkById.get(best.id);
-          if (!link || link === currentActive) return;
-          if (currentActive) currentActive.classList.remove("active");
-          link.classList.add("active");
-          currentActive = link;
+      let activeHeadingId = null;
+      let currentVisualLink = null;
+      let clickLockUntil = 0;
+      let rafId = 0;
+      let indicatorTimer = 0;
 
-          const aside = link.closest(".toc");
-          if (aside) {
-            const ar = aside.getBoundingClientRect();
-            const lr = link.getBoundingClientRect();
-            if (lr.top < ar.top + 12) {
-              aside.scrollTop += lr.top - ar.top - 12;
-            } else if (lr.bottom > ar.bottom - 12) {
-              aside.scrollTop += lr.bottom - ar.bottom + 12;
-            }
+      function scheduleIndicatorReposition() {
+        if (indicatorTimer) window.clearTimeout(indicatorTimer);
+        indicatorTimer = window.setTimeout(() => {
+          indicatorTimer = 0;
+          if (currentVisualLink) positionIndicator(currentVisualLink);
+        }, 230);
+      }
+
+      function isGroupCollapsedForLink(link) {
+        const group = link.closest("[data-toc-group]");
+        if (!group) return false;
+        const isChild = Boolean(link.dataset.tocParentId);
+        return isChild && group.getAttribute("data-collapsed") === "true";
+      }
+
+      // 折叠状态下若激活项是子标题，将高亮和指示条回退到其父 h2
+      function resolveVisualLink(headingId) {
+        const link = linkById.get(headingId);
+        if (!link) return null;
+        if (isGroupCollapsedForLink(link)) {
+          return linkById.get(link.dataset.tocParentId) || link;
+        }
+        return link;
+      }
+
+      function positionIndicator(link) {
+        if (!indicator || !track) return;
+        if (!link || !link.offsetParent) {
+          indicator.style.opacity = "0";
+          return;
+        }
+        const trackRect = track.getBoundingClientRect();
+        const linkRect = link.getBoundingClientRect();
+        const insetY = 5;
+        const y = linkRect.top - trackRect.top + insetY;
+        const h = Math.max(12, linkRect.height - insetY * 2);
+        indicator.style.transform = `translateY(${Math.round(y)}px)`;
+        indicator.style.height = `${Math.round(h)}px`;
+        indicator.style.opacity = "1";
+      }
+
+      function ensureLinkVisible(link) {
+        const navRect = nav.getBoundingClientRect();
+        const linkRect = link.getBoundingClientRect();
+        if (linkRect.top < navRect.top + 12) {
+          nav.scrollTop += linkRect.top - navRect.top - 12;
+        } else if (linkRect.bottom > navRect.bottom - 12) {
+          nav.scrollTop += linkRect.bottom - navRect.bottom + 12;
+        }
+      }
+
+      function applyActive(headingId, options) {
+        const scrollList = Boolean(options && options.scrollList);
+        activeHeadingId = headingId;
+        const visualLink = resolveVisualLink(headingId);
+        if (!visualLink) return;
+
+        if (currentVisualLink !== visualLink) {
+          if (currentVisualLink) currentVisualLink.classList.remove("active");
+          visualLink.classList.add("active");
+          currentVisualLink = visualLink;
+        }
+
+        positionIndicator(visualLink);
+        if (scrollList) ensureLinkVisible(visualLink);
+      }
+
+      function syncToggleAllState() {
+        if (!toggleAllBtn || groups.length === 0) return;
+        const allCollapsed = groups.every(
+          (g) => g.getAttribute("data-collapsed") === "true"
+        );
+        const label = allCollapsed ? "展开全部小节" : "收起全部小节";
+        toggleAllBtn.setAttribute("aria-label", label);
+        toggleAllBtn.setAttribute("title", label);
+      }
+
+      function setGroupCollapsed(group, collapsed) {
+        group.setAttribute("data-collapsed", collapsed ? "true" : "false");
+        const btn = group.querySelector("[data-toc-group-toggle]");
+        if (btn) btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      }
+
+      // 计算当前滚动位置对应的标题（页面底部兜底选中最后一个）
+      function pickActiveHeadingId() {
+        const threshold = 96;
+        const atBottom =
+          window.innerHeight + window.scrollY >=
+          document.documentElement.scrollHeight - 4;
+        if (atBottom) {
+          return headings[headings.length - 1].id;
+        }
+        let picked = headings[0].id;
+        for (const h of headings) {
+          if (h.getBoundingClientRect().top <= threshold) {
+            picked = h.id;
+          } else {
+            break;
           }
-        },
-        { rootMargin: "-80px 0px -70% 0px", threshold: [0, 1] }
+        }
+        return picked;
+      }
+
+      function updateFromScroll() {
+        rafId = 0;
+        if (Date.now() < clickLockUntil) return;
+        const nextId = pickActiveHeadingId();
+        if (nextId && nextId !== activeHeadingId) {
+          applyActive(nextId, { scrollList: true });
+        }
+      }
+
+      function onScroll() {
+        if (rafId) return;
+        rafId = window.requestAnimationFrame(updateFromScroll);
+      }
+
+      function onResize() {
+        if (currentVisualLink) positionIndicator(currentVisualLink);
+      }
+
+      function onLinkClick(e) {
+        const link = e.currentTarget;
+        const id = link.dataset.tocId;
+        const target = headings.find((h) => h.id === id);
+        if (!target) return;
+
+        e.preventDefault();
+        // 若点击的子标题所在分组被收起，先展开
+        const group = link.closest("[data-toc-group]");
+        if (
+          group &&
+          link.dataset.tocParentId &&
+          group.getAttribute("data-collapsed") === "true"
+        ) {
+          setGroupCollapsed(group, false);
+          syncToggleAllState();
+          scheduleIndicatorReposition();
+        }
+
+        clickLockUntil = Date.now() + 650;
+        applyActive(id, { scrollList: true });
+
+        const top = Math.max(
+          0,
+          target.getBoundingClientRect().top + window.scrollY - 28
+        );
+        window.scrollTo({ top, behavior: "smooth" });
+      }
+
+      function onGroupToggleClick(e) {
+        const btn = e.currentTarget;
+        const group = btn.closest("[data-toc-group]");
+        if (!group) return;
+        const nextCollapsed = group.getAttribute("data-collapsed") !== "true";
+        setGroupCollapsed(group, nextCollapsed);
+        syncToggleAllState();
+        if (activeHeadingId) {
+          applyActive(activeHeadingId, { scrollList: false });
+        }
+        scheduleIndicatorReposition();
+      }
+
+      function onToggleAllClick() {
+        const allCollapsed = groups.every(
+          (g) => g.getAttribute("data-collapsed") === "true"
+        );
+        const nextCollapsed = !allCollapsed;
+        for (const g of groups) {
+          setGroupCollapsed(g, nextCollapsed);
+        }
+        syncToggleAllState();
+        if (activeHeadingId) {
+          applyActive(activeHeadingId, { scrollList: false });
+        }
+        scheduleIndicatorReposition();
+      }
+
+      const groupToggleBtns = Array.from(
+        aside.querySelectorAll("[data-toc-group-toggle]")
       );
 
-      for (const h of headings) observer.observe(h);
+      for (const a of links) a.addEventListener("click", onLinkClick);
+      for (const btn of groupToggleBtns)
+        btn.addEventListener("click", onGroupToggleClick);
+      if (toggleAllBtn)
+        toggleAllBtn.addEventListener("click", onToggleAllClick);
+      window.addEventListener("scroll", onScroll, { passive: true });
+      window.addEventListener("resize", onResize, { passive: true });
+
+      // 初始化激活状态（优先匹配当前滚动位置 / hash，否则第一项）
+      const hashId = location.hash
+        ? decodeURIComponent(location.hash.slice(1))
+        : "";
+      const initialId =
+        window.scrollY < 40 && hashId && linkById.has(hashId)
+          ? hashId
+          : pickActiveHeadingId();
+      applyActive(initialId, { scrollList: false });
+
+      const onBeforeSwap = () => {
+        if (window.__tocCleanup) {
+          window.__tocCleanup();
+          window.__tocCleanup = null;
+        }
+      };
+      document.addEventListener("astro:before-swap", onBeforeSwap);
+
+      window.__tocCleanup = function () {
+        if (rafId) window.cancelAnimationFrame(rafId);
+        if (indicatorTimer) window.clearTimeout(indicatorTimer);
+        for (const a of links) a.removeEventListener("click", onLinkClick);
+        for (const btn of groupToggleBtns)
+          btn.removeEventListener("click", onGroupToggleClick);
+        if (toggleAllBtn)
+          toggleAllBtn.removeEventListener("click", onToggleAllClick);
+        window.removeEventListener("scroll", onScroll);
+        window.removeEventListener("resize", onResize);
+        document.removeEventListener("astro:before-swap", onBeforeSwap);
+      };
     }
 
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", init);
+      document.addEventListener("DOMContentLoaded", init, { once: true });
     } else {
       init();
     }
