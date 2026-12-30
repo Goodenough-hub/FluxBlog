@@ -36,9 +36,9 @@ const href = linkBase
       {title}
     </Heading>
   </a>
-  <Datetime publishedAt={publishedAt ?? ""} />
-  {projectName && projectId != null && (
-    <span class="ml-2">
+  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <Datetime publishedAt={publishedAt ?? ""} />
+    {projectName && projectId != null && (
       <ProjectBadge id={projectId} name={projectName} linkBase={linkBase} />
     </span>
   )}
