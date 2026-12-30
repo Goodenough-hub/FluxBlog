@@ -81,7 +81,7 @@ const visibilityLabel = post.visibility === "private" ? "🔒 私有" : "🌐 �
       {title}
     </h1>
 
-    <div class="my-2 flex items-center gap-2">
+    <div class="my-2 flex flex-wrap items-center gap-2">
       <Datetime
         publishedAt={publishedAt ?? ""}
         updatedAt={updatedAt}
@@ -89,6 +89,19 @@ const visibilityLabel = post.visibility === "private" ? "🔒 私有" : "🌐 �
       />
       {post.projectName && post.projectId != null && (
         <ProjectBadge id={post.projectId} name={post.projectName} linkBase="preview" />
+      )}
+      {tags.length > 0 && (
+        <ul class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {tags.map(tag => (
+            <Tag
+              tag={slugifyStr(tag)}
+              tagName={tag}
+              size="sm"
+              linkBase="preview"
+              disableTransition
+            />
+          ))}
+        </ul>
       )}
       <span class="text-muted-foreground text-sm">{visibilityLabel} · admin 预览</span>
     </div>
@@ -107,10 +120,6 @@ const visibilityLabel = post.visibility === "private" ? "🔒 私有" : "🌐 �
     <hr class="my-8 border-dashed" />
 
     <BackToTopButton />
-
-    <ul class="mt-4 mb-8 flex flex-wrap gap-4 sm:my-8">
-      {tags.map(tag => <Tag tag={slugifyStr(tag)} tagName={tag} size="sm" linkBase="preview" />)}
-    </ul>
   </main>
   </div>
   <Footer />

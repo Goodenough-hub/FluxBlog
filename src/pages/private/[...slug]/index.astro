@@ -76,7 +76,7 @@ const { title, description, publishedAt, updatedAt, tags } = post;
       {title}
     </h1>
 
-    <div class="my-2 flex items-center gap-2">
+    <div class="my-2 flex flex-wrap items-center gap-2">
       <Datetime
         publishedAt={publishedAt ?? ""}
         updatedAt={updatedAt}
@@ -84,6 +84,13 @@ const { title, description, publishedAt, updatedAt, tags } = post;
       />
       {post.projectName && post.projectId != null && (
         <ProjectBadge id={post.projectId} name={post.projectName} />
+      )}
+      {tags.length > 0 && (
+        <ul class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {tags.map(tag => (
+            <Tag tag={slugifyStr(tag)} tagName={tag} size="sm" disableTransition />
+          ))}
+        </ul>
       )}
       <span class="text-muted-foreground text-sm">🔒 仅自己可见</span>
     </div>
@@ -102,10 +109,6 @@ const { title, description, publishedAt, updatedAt, tags } = post;
     <hr class="my-8 border-dashed" />
 
     <BackToTopButton />
-
-    <ul class="mt-4 mb-8 flex flex-wrap gap-4 sm:my-8">
-      {tags.map(tag => <Tag tag={slugifyStr(tag)} tagName={tag} size="sm" />)}
-    </ul>
   </main>
   </div>
   <Footer />

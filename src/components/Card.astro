@@ -4,6 +4,8 @@ import { getPostUrlBySlug } from "@/utils/getPostPaths";
 import { toTransitionName } from "@/utils/toTransitionName";
 import Datetime from "./Datetime.astro";
 import ProjectBadge from "./ProjectBadge.astro";
+import Tag from "./Tag.astro";
+import { slugifyStr } from "@/utils/slugify";
 import type { PostSummary } from "@/utils/blogTypes";
 import config from "@/config";
 
@@ -16,7 +18,7 @@ type Props = {
 };
 
 const { variant: Heading = "h2", post, linkBase } = Astro.props;
-const { title, description, slug, publishedAt, projectId, projectName } = post;
+const { title, description, slug, publishedAt, projectId, projectName, tags } = post;
 const locale = Astro.currentLocale ?? config.site.lang;
 const href = linkBase
   ? getRelativeLocaleUrl(locale, `${linkBase}/${slug}`)
@@ -40,7 +42,20 @@ const href = linkBase
     <Datetime publishedAt={publishedAt ?? ""} />
     {projectName && projectId != null && (
       <ProjectBadge id={projectId} name={projectName} linkBase={linkBase} />
-    </span>
-  )}
+    )}
+    {tags?.length > 0 && (
+      <ul class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {tags.map(tag => (
+          <Tag
+            tag={slugifyStr(tag)}
+            tagName={tag}
+            size="sm"
+            linkBase={linkBase}
+            disableTransition
+          />
+        ))}
+      </ul>
+    )}
+  </div>
   <p>{description}</p>
 </li>

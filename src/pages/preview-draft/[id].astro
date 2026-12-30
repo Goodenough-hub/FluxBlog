@@ -4,6 +4,9 @@ import Header from "@/components/Header.astro";
 import BackToTopButton from "@/pages/posts/[...slug]/_components/BackToTopButton.astro";
 import TableOfContents from "@/components/TableOfContents.astro";
 import { extractHeadings } from "@/utils/extractHeadings";
+import Tag from "@/components/Tag.astro";
+import ProjectBadge from "@/components/ProjectBadge.astro";
+import { slugifyStr } from "@/utils/slugify";
 import { getDraft } from "@/utils/blogApi";
 import { withSsrAuth } from "@/utils/ssrAuth";
 import { renderMarkdown } from "@/utils/renderMarkdown";
@@ -63,8 +66,20 @@ const { title, description, updatedAt, tags } = post;
       {title}
     </h1>
 
-    <div class="my-2 flex items-center gap-2 text-sm text-slate-400">
+    <div class="my-2 flex flex-wrap items-center gap-2 text-sm text-slate-400">
       <span>草稿预览（v{post.version}）</span>
+      {post.projectName && post.projectId != null && (
+        <span data-preview-nav>
+          <ProjectBadge id={post.projectId} name={post.projectName} />
+        </span>
+      )}
+      {tags.length > 0 && (
+        <ul data-preview-nav class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {tags.map(tag => (
+            <Tag tag={slugifyStr(tag)} tagName={tag} size="sm" disableTransition />
+          ))}
+        </ul>
+      )}
       {post.visibility === "private" && (
         <span class="text-amber-500">🔒 仅自己可见</span>
       )}
@@ -93,10 +108,13 @@ const { title, description, updatedAt, tags } = post;
     function isTocLink(el) {
       return el && el.closest && el.closest("a[data-toc-link]");
     }
+    function isPreviewNav(el) {
+      return el && el.closest && el.closest("[data-preview-nav] a");
+    }
     document.addEventListener(
       "click",
       function (e) {
-        if (isTocLink(e.target)) return;
+        if (isTocLink(e.target) || isPreviewNav(e.target)) return;
         var t = e.target;
         var el = t && t.closest ? t.closest("a") : null;
         if (el) {
@@ -109,7 +127,7 @@ const { title, description, updatedAt, tags } = post;
     document.addEventListener(
       "auxclick",
       function (e) {
-        if (isTocLink(e.target)) return;
+        if (isTocLink(e.target) || isPreviewNav(e.target)) return;
         var t = e.target;
         var el = t && t.closest ? t.closest("a") : null;
         if (el) {
@@ -120,7 +138,7 @@ const { title, description, updatedAt, tags } = post;
       true
     );
     document.addEventListener("contextmenu", function (e) {
-      if (isTocLink(e.target)) return;
+      if (isTocLink(e.target) || isPreviewNav(e.target)) return;
       var t = e.target;
       var el = t && t.closest ? t.closest("a") : null;
       if (el) e.preventDefault();
