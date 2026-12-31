@@ -112,6 +112,7 @@ const ogImage = ogImageUrl
 
     <article
       id="article"
+      data-lightbox
       class:list={[
         "mt-8 w-full",
         "app-prose max-w-app",
@@ -188,16 +189,26 @@ const ogImage = ogImageUrl
   }
   addHeadingLinks();
 
+  document.addEventListener("astro:after-swap", () =>
+    window.scrollTo({ left: 0, top: 0, behavior: "instant" })
+  );
+</script>
+
+<script>
+  import { clampOffset, clampScale, wheelScale } from "@/scripts/lightbox-zoom";
+
   /** Accessible image lightbox for article images. */
   function initLightbox() {
-    const article = document.getElementById("article");
+    const article = document.querySelector<HTMLElement>("article[data-lightbox]");
     if (!article) return;
 
     const prefersReducedMotion = () =>
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    let overlay = null;
-    let lastFocused = null;
+    let overlay: HTMLDivElement | null = null;
+    let lastFocused: HTMLImageElement | null = null;
+    const root = document.documentElement;
+    let previousOverflow = "";
 
     // Defer attribute mutations so they don't push the LCP timestamp.
     // Event listeners below use delegation and don't need the attributes to exist yet.
@@ -215,9 +226,10 @@ const ogImage = ogImageUrl
       }
     });
 
-    function open(src, alt, trigger, referrerPolicy) {
+    function open(trigger: HTMLImageElement) {
       if (overlay) return;
-      lastFocused = trigger ?? document.activeElement;
+      lastFocused = trigger;
+      const { alt, referrerPolicy } = trigger;
 
       overlay = document.createElement("div");
       overlay.setAttribute("role", "dialog");
@@ -227,19 +239,19 @@ const ogImage = ogImageUrl
         alt ? `Image preview: ${alt}` : "Image preview"
       );
       overlay.className =
-        "fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-black/70 backdrop-blur-sm opacity-0 transition-opacity duration-200 motion-reduce:transition-none";
+        "fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center overflow-hidden bg-black/70 backdrop-blur-sm opacity-0 transition-opacity duration-200 motion-reduce:transition-none";
 
       const closeButton = document.createElement("button");
       closeButton.type = "button";
       closeButton.setAttribute("aria-label", "Close image preview");
       closeButton.className =
-        "absolute end-4 top-4 rounded p-2 text-3xl leading-none text-white";
+        "absolute end-4 top-4 z-10 grid size-11 place-items-center rounded-full bg-black/60 text-3xl leading-none text-white hover:bg-black/80";
       closeButton.innerHTML = "&#10005;";
       closeButton.addEventListener("click", close);
 
       const image = document.createElement("img");
       if (referrerPolicy) image.referrerPolicy = referrerPolicy;
-      image.src = src;
+      image.src = trigger.currentSrc || trigger.src;
       image.alt = "";
       image.className =
         "max-h-[90dvh] max-w-[90dvw] cursor-default object-contain";
@@ -261,6 +273,12 @@ const ogImage = ogImageUrl
       let lastTapTime = 0;
 
       function applyTransform() {
+        translateX = clampOffset(
+          translateX, currentScale, image.clientWidth, root.clientWidth
+        );
+        translateY = clampOffset(
+          translateY, currentScale, image.clientHeight, root.clientHeight
+        );
         image.style.transform = `scale(${currentScale}) translate(${translateX}px, ${translateY}px)`;
       }
 
@@ -270,6 +288,23 @@ const ogImage = ogImageUrl
         translateY = 0;
         image.style.transform = "";
       }
+
+      overlay.addEventListener(
+        "wheel",
+        e => {
+          const nextScale = wheelScale(currentScale, e);
+          if (nextScale === currentScale) return;
+          if (nextScale === 1) return resetTransform();
+
+          // translate 在 scale 之前生效，按缩放前后的图片坐标差保持鼠标落点。
+          const delta = 1 / nextScale - 1 / currentScale;
+          translateX += (e.clientX - root.clientWidth / 2) * delta;
+          translateY += (e.clientY - root.clientHeight / 2) * delta;
+          currentScale = nextScale;
+          applyTransform();
+        },
+        { passive: false }
+      );
 
       overlay.addEventListener(
         "touchstart",
@@ -322,10 +357,7 @@ const ogImage = ogImageUrl
               t[1].clientX - t[0].clientX,
               t[1].clientY - t[0].clientY
             );
-            currentScale = Math.min(
-              4,
-              Math.max(1, initialScale * (dist / initialDist))
-            );
+            currentScale = clampScale(initialScale * (dist / initialDist));
             applyTransform();
           } else if (t.length === 1) {
             if (currentScale > 1) {
@@ -334,16 +366,6 @@ const ogImage = ogImageUrl
                 panStartTranslateX + (t[0].clientX - panStartX) / currentScale;
               translateY =
                 panStartTranslateY + (t[0].clientY - panStartY) / currentScale;
-              const maxX = Math.max(
-                0,
-                (image.clientWidth - overlay.clientWidth / currentScale) / 2
-              );
-              const maxY = Math.max(
-                0,
-                (image.clientHeight - overlay.clientHeight / currentScale) / 2
-              );
-              translateX = Math.min(maxX, Math.max(-maxX, translateX));
-              translateY = Math.min(maxY, Math.max(-maxY, translateY));
               applyTransform();
             } else {
               e.preventDefault();
@@ -366,9 +388,10 @@ const ogImage = ogImageUrl
       });
 
       document.body.appendChild(overlay);
-      document.body.style.overflow = "hidden";
+      previousOverflow = root.style.overflow;
+      root.style.overflow = "hidden";
       document.addEventListener("keydown", onKeyDown);
-      window.__closeLightbox = close;
+      document.addEventListener("astro:before-swap", close);
 
       requestAnimationFrame(() => overlay?.classList.add("opacity-100"));
       closeButton.focus();
@@ -378,24 +401,24 @@ const ogImage = ogImageUrl
       if (!overlay) return;
       const el = overlay;
       overlay = null;
-      window.__closeLightbox = null;
-
+      document.removeEventListener("astro:before-swap", close);
       document.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = "";
-      lastFocused?.focus();
+      root.style.overflow = previousOverflow;
+      lastFocused?.focus({ preventScroll: true });
       lastFocused = null;
 
       if (prefersReducedMotion()) {
         el.remove();
         return;
       }
+      el.style.pointerEvents = "none";
       const remove = () => el.remove();
       el.addEventListener("transitionend", remove, { once: true });
       setTimeout(remove, 250); // fallback in case transitionend never fires
       el.classList.remove("opacity-100");
     }
 
-    function onKeyDown(e) {
+    function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         close();
       } else if (e.key === "Tab") {
@@ -404,9 +427,9 @@ const ogImage = ogImageUrl
     }
 
     // Keep keyboard focus inside the open dialog.
-    function trapFocus(e) {
+    function trapFocus(e: KeyboardEvent) {
       if (!overlay) return;
-      const focusables = overlay.querySelectorAll(
+      const focusables = overlay.querySelectorAll<HTMLElement>(
         'a[href], button, [tabindex]:not([tabindex="-1"])'
       );
       if (focusables.length === 0) return;
@@ -421,26 +444,16 @@ const ogImage = ogImageUrl
       }
     }
 
-    function triggerFromEvent(e) {
-      const image = e.target.closest("img");
-      if (!image || !article.contains(image) || image.closest("a")) return null;
-      return image;
-    }
-
-    function activate(image) {
-      open(
-        image.currentSrc || image.src,
-        image.alt,
-        image,
-        image.referrerPolicy
-      );
+    function triggerFromEvent(e: Event) {
+      const image = e.target;
+      return image instanceof HTMLImageElement && !image.closest("a") ? image : null;
     }
 
     article.addEventListener("click", e => {
       const image = triggerFromEvent(e);
       if (!image) return;
       e.preventDefault();
-      activate(image);
+      open(image);
     });
 
     article.addEventListener("keydown", e => {
@@ -448,19 +461,8 @@ const ogImage = ogImageUrl
       const image = triggerFromEvent(e);
       if (!image) return;
       e.preventDefault();
-      activate(image);
+      open(image);
     });
   }
-  initLightbox();
-
-  if (!window.__lightboxSwapBound) {
-    window.__lightboxSwapBound = true;
-    document.addEventListener("astro:before-swap", () =>
-      window.__closeLightbox?.()
-    );
-  }
-
-  document.addEventListener("astro:after-swap", () =>
-    window.scrollTo({ left: 0, top: 0, behavior: "instant" })
-  );
+  document.addEventListener("astro:page-load", initLightbox);
 </script>
