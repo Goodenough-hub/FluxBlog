@@ -195,7 +195,7 @@ const ogImage = ogImageUrl
 </script>
 
 <script>
-  import { clampOffset, clampScale, wheelScale } from "@/scripts/lightbox-zoom";
+  import { panOffset, clampScale, wheelScale } from "@/scripts/lightbox-zoom";
 
   /** Accessible image lightbox for article images. */
   function initLightbox() {
@@ -253,8 +253,9 @@ const ogImage = ogImageUrl
       if (referrerPolicy) image.referrerPolicy = referrerPolicy;
       image.src = trigger.currentSrc || trigger.src;
       image.alt = "";
+      image.draggable = false;
       image.className =
-        "max-h-[90dvh] max-w-[90dvw] cursor-default object-contain";
+        "max-h-[90dvh] max-w-[90dvw] cursor-default object-contain select-none data-[zoomed]:cursor-grab data-[zoomed]:active:cursor-grabbing";
 
       overlay.append(closeButton, image);
       overlay.addEventListener("click", e => {
@@ -266,28 +267,51 @@ const ogImage = ogImageUrl
       let translateY = 0;
       let initialDist = 0;
       let initialScale = 1;
-      let panStartX = 0;
-      let panStartY = 0;
-      let panStartTranslateX = 0;
-      let panStartTranslateY = 0;
+      let lastX = 0;
+      let lastY = 0;
       let lastTapTime = 0;
 
-      function applyTransform() {
-        translateX = clampOffset(
-          translateX, currentScale, image.clientWidth, root.clientWidth
+      function applyTransform(dx = 0, dy = 0) {
+        translateX = panOffset(
+          translateX, dx, currentScale, image.clientWidth, root.clientWidth
         );
-        translateY = clampOffset(
-          translateY, currentScale, image.clientHeight, root.clientHeight
+        translateY = panOffset(
+          translateY, dy, currentScale, image.clientHeight, root.clientHeight
         );
+        image.toggleAttribute("data-zoomed", currentScale > 1);
         image.style.transform = `scale(${currentScale}) translate(${translateX}px, ${translateY}px)`;
+      }
+
+      function setPanOrigin(point: MouseEvent | Touch) {
+        lastX = point.clientX;
+        lastY = point.clientY;
+      }
+
+      function panTo(point: MouseEvent | Touch) {
+        applyTransform(point.clientX - lastX, point.clientY - lastY);
+        // 到达边界后也更新起点，反向拖动立即生效。
+        setPanOrigin(point);
       }
 
       function resetTransform() {
         currentScale = 1;
         translateX = 0;
         translateY = 0;
+        image.removeAttribute("data-zoomed");
         image.style.transform = "";
       }
+
+      // 捕获指针后拖出图片仍能平移；抬起或取消时浏览器自动释放捕获。
+      image.addEventListener("pointerdown", e => {
+        if (e.pointerType === "touch" || e.button !== 0 || currentScale <= 1) return;
+        e.preventDefault();
+        image.setPointerCapture(e.pointerId);
+        setPanOrigin(e);
+      });
+      image.addEventListener("pointermove", e => {
+        if (e.pointerType === "touch" || !image.hasPointerCapture(e.pointerId)) return;
+        if (currentScale > 1) panTo(e);
+      });
 
       overlay.addEventListener(
         "wheel",
@@ -329,19 +353,10 @@ const ogImage = ogImageUrl
                 applyTransform();
               }
               lastTapTime = 0;
-              panStartX = t[0].clientX;
-              panStartY = t[0].clientY;
-              panStartTranslateX = translateX;
-              panStartTranslateY = translateY;
             } else {
               lastTapTime = now;
-              if (currentScale > 1) {
-                panStartX = t[0].clientX;
-                panStartY = t[0].clientY;
-                panStartTranslateX = translateX;
-                panStartTranslateY = translateY;
-              }
             }
+            setPanOrigin(t[0]);
           }
         },
         { passive: false }
@@ -360,32 +375,19 @@ const ogImage = ogImageUrl
             currentScale = clampScale(initialScale * (dist / initialDist));
             applyTransform();
           } else if (t.length === 1) {
-            if (currentScale > 1) {
-              e.preventDefault();
-              translateX =
-                panStartTranslateX + (t[0].clientX - panStartX) / currentScale;
-              translateY =
-                panStartTranslateY + (t[0].clientY - panStartY) / currentScale;
-              applyTransform();
-            } else {
-              e.preventDefault();
-            }
+            e.preventDefault();
+            if (currentScale > 1) panTo(t[0]);
           }
         },
         { passive: false }
       );
 
-      overlay.addEventListener("touchend", e => {
-        if (e.touches.length === 0 && currentScale <= 1.05) {
-          resetTransform();
-        }
-      });
-
-      overlay.addEventListener("touchcancel", e => {
-        if (e.touches.length === 0 && currentScale <= 1.05) {
-          resetTransform();
-        }
-      });
+      function finishTouch(e: TouchEvent) {
+        if (e.touches.length === 1) setPanOrigin(e.touches[0]);
+        if (e.touches.length === 0 && currentScale <= 1.05) resetTransform();
+      }
+      overlay.addEventListener("touchend", finishTouch);
+      overlay.addEventListener("touchcancel", finishTouch);
 
       document.body.appendChild(overlay);
       previousOverflow = root.style.overflow;

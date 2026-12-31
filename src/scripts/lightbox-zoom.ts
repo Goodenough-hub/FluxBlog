@@ -14,13 +14,14 @@ export function wheelScale(
   return clampScale(scale * 2 ** (-(deltaY * unit) / 400));
 }
 
-/** 偏移量以缩放前的图片像素计；图片未铺满的方向保持居中。 */
-export function clampOffset(
+/** 拖动距离是屏幕像素，偏移量是缩放前的图片像素；未铺满的方向保持居中。 */
+export function panOffset(
   offset: number,
+  movement: number,
   scale: number,
   imageSize: number,
   viewportSize: number
 ) {
   const limit = Math.max(0, (imageSize - viewportSize / scale) / 2);
-  return Math.min(limit, Math.max(-limit, offset));
+  return Math.min(limit, Math.max(-limit, offset + movement / scale));
 }
